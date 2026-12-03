@@ -31,7 +31,7 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
         app.finish_image_frame();
         return;
     }
-    let cursor = app.document.content_cursor;
+    let mut cursor = app.document.content_cursor;
     let available_width = inner_area.width.saturating_sub(4) as usize;
     let max_item_height = inner_area.height.max(1);
     let standalone_image_height = app.state.config.effective_image_height();
@@ -210,8 +210,26 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             ContentItem::TagBadges => 2u16, // 1 line padding + 1 line for tags
         }
     };
-    let scroll_offset = if app.editor.floating_cursor_mode {
-        let base_offset = if app.document.content_scroll_offset > 0 { app.document.content_scroll_offset.saturating_sub(1) } else { 0 };
+    let scroll_offset = if app.editor.floating_cursor_mode || app.document.content_viewport_pinned {
+        let mut base_offset = if app.document.content_scroll_offset > 0 { app.document.content_scroll_offset.saturating_sub(1) } else { 0 };
+        if app.document.content_wheel_pending {
+            // Never scroll past the point where the last page is fully shown.
+            let mut last_page_start = app.document.content_items.len();
+            let mut tail_height = 0u16;
+            for i in (0..app.document.content_items.len()).rev() {
+                if !app.is_content_item_visible(i) {
+                    continue;
+                }
+                let item_height = get_item_height(i, &app.document.content_items[i]);
+                if tail_height + item_height > inner_area.height {
+                    break;
+                }
+                tail_height += item_height;
+                last_page_start = i;
+            }
+            base_offset = base_offset.min(last_page_start.min(app.document.content_items.len().saturating_sub(1)));
+            app.document.content_scroll_offset = base_offset + 1;
+        }
         let mut height_from_offset = 0u16;
         let mut last_visible_idx = base_offset;
         for (i, item) in app.document.content_items.iter().enumerate().skip(base_offset) {
@@ -225,7 +243,18 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             height_from_offset += item_height;
             last_visible_idx = i;
         }
-        if cursor < base_offset {
+        if app.document.content_wheel_pending {
+            // The wheel moved the viewport: keep it, and bring the cursor inside it instead.
+            app.document.content_wheel_pending = false;
+            let first_visible = (base_offset..=last_visible_idx).find(|&i| app.is_content_item_visible(i)).unwrap_or(base_offset);
+            if cursor < first_visible {
+                cursor = first_visible;
+            } else if cursor > last_visible_idx {
+                cursor = last_visible_idx;
+            }
+            app.document.content_cursor = cursor;
+            base_offset
+        } else if cursor < base_offset {
             app.document.content_scroll_offset = cursor + 1;
             cursor
         } else if cursor > last_visible_idx {
@@ -321,6 +350,12 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     }
     let chunks = Layout::default().direction(Direction::Vertical).constraints(scratch.constraints.clone()).split(inner_area);
     let visible_indices = &scratch.visible_indices;
+    if !app.state.zen_mode {
+        let shown: Vec<bool> = (0..app.document.content_items.len()).map(|i| app.is_content_item_visible(i)).collect();
+        let total = shown.iter().filter(|&&v| v).count();
+        let top = shown[..scroll_offset.min(shown.len())].iter().filter(|&&v| v).count();
+        crate::ui::scroll::render_vertical_scrollbar(f, theme, area, inner_area, total, top, visible_indices.len());
+    }
     code_block_highlights = visible_code_block_highlights(app, visible_indices);
     app.state.content_area = inner_area;
     app.state.content_item_rects.clear();

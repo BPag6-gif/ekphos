@@ -134,16 +134,25 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                 let in_sidebar_area = app.state.sidebar_area.width > 0 && mouse_x >= app.state.sidebar_area.x && mouse_x < app.state.sidebar_area.x + app.state.sidebar_area.width && mouse_y >= app.state.sidebar_area.y && mouse_y < app.state.sidebar_area.y + app.state.sidebar_area.height;
                 let in_outline_area = app.state.outline_area.width > 0 && mouse_x >= app.state.outline_area.x && mouse_x < app.state.outline_area.x + app.state.outline_area.width && mouse_y >= app.state.outline_area.y && mouse_y < app.state.outline_area.y + app.state.outline_area.height;
                 if in_sidebar_area {
-                    let inner_y = mouse_y.saturating_sub(app.state.sidebar_area.y + 1); // +1 for top border
-                    let clicked_index = inner_y as usize;
-                    if clicked_index < app.vault.sidebar_items.len() {
+                    let list_top = crate::ui::sidebar::sidebar_list_top(app.state.sidebar_area);
+                    if let Some(button) = crate::ui::sidebar::sidebar_button_at(app.state.sidebar_area, mouse_x, mouse_y) {
+                        app.state.focus = Focus::Sidebar;
+                        let command = match button {
+                            crate::ui::sidebar::SidebarButton::NewFolder => AppCommand::CreateFolder,
+                            crate::ui::sidebar::SidebarButton::NewFile => AppCommand::CreateDocument,
+                        };
+                        if app_command_available(app, command) {
+                            execute_app_command(app, command);
+                        }
+                    } else if mouse_y >= list_top && app.vault.sidebar_scroll + ((mouse_y - list_top) as usize) < app.vault.sidebar_items.len() {
+                        let clicked_index = app.vault.sidebar_scroll + (mouse_y - list_top) as usize;
                         app.vault.selected_sidebar_index = clicked_index;
                         app.state.focus = Focus::Sidebar;
                         execute_app_command(app, AppCommand::Activate);
                     }
                 } else if in_outline_area {
                     let inner_y = mouse_y.saturating_sub(app.state.outline_area.y + 1); // +1 for top border
-                    let clicked_index = inner_y as usize;
+                    let clicked_index = app.document.outline_state.offset() + inner_y as usize;
                     if clicked_index < app.document.outline.len() {
                         app.document.outline_state.select(Some(clicked_index));
                         app.state.focus = Focus::Outline;
@@ -190,11 +199,11 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                     }
                 }
             }
-            MouseEventKind::ScrollDown => {
-                execute_app_command(app, AppCommand::MoveDown);
-            }
-            MouseEventKind::ScrollUp => {
-                execute_app_command(app, AppCommand::MoveUp);
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                let down = matches!(mouse.kind, MouseEventKind::ScrollDown);
+                if !wheel_scroll_side_panels(app, mouse_x, mouse_y, down) && in_content_area {
+                    wheel_scroll_content(app, down);
+                }
             }
             _ => {}
         }
@@ -534,6 +543,34 @@ fn insert_pasted_text(app: &mut App, text: String) {
     }
 }
 
+/// Wheel over the sidebar or outline scrolls that list's viewport (not its selection), whatever has focus.
+/// Returns false when the pointer is over neither.
+fn wheel_scroll_side_panels(app: &mut App, column: u16, row: u16, down: bool) -> bool {
+    let pointer = ratatui::layout::Position::new(column, row);
+    let step = crate::ui::scroll::WHEEL_STEP;
+    let shift = |value: usize| if down { value.saturating_add(step) } else { value.saturating_sub(step) };
+    if app.state.sidebar_area.contains(pointer) {
+        app.vault.sidebar_scroll = shift(app.vault.sidebar_scroll);
+        true
+    } else if app.state.outline_area.contains(pointer) {
+        let offset = shift(app.document.outline_state.offset());
+        *app.document.outline_state.offset_mut() = offset;
+        true
+    } else {
+        false
+    }
+}
+
+/// Wheel over the rendered note moves its viewport; the next frame clamps it and pulls the cursor inside.
+fn wheel_scroll_content(app: &mut App, down: bool) {
+    let step = crate::ui::scroll::WHEEL_STEP;
+    let top = app.document.content_scroll_offset.saturating_sub(1);
+    let top = if down { top.saturating_add(step) } else { top.saturating_sub(step) };
+    app.document.content_scroll_offset = top + 1;
+    app.document.content_viewport_pinned = true;
+    app.document.content_wheel_pending = true;
+}
+
 pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) {
     let mouse_x = mouse.column;
     let mouse_y = mouse.row;
@@ -608,6 +645,7 @@ pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::Mou
                 }
             }
         }
+        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown if wheel_scroll_side_panels(app, mouse_x, mouse_y, matches!(mouse.kind, MouseEventKind::ScrollDown)) => {}
         MouseEventKind::ScrollUp => {
             let new_top = app.editor.visible_row_at_offset(app.editor.editor_scroll_top, -3);
             if new_top != app.editor.editor_scroll_top {
@@ -876,8 +914,42 @@ mod tests {
         }
 
         fn beta_click(&self, kind: MouseEventKind) -> crossterm::event::MouseEvent {
-            crossterm::event::MouseEvent { kind, column: 1, row: self.beta_sidebar_index() as u16 + 1, modifiers: KeyModifiers::NONE }
+            crossterm::event::MouseEvent { kind, column: 1, row: self.beta_sidebar_index() as u16 + 1 + crate::ui::sidebar::SIDEBAR_TOOLBAR_HEIGHT, modifiers: KeyModifiers::NONE }
         }
+    }
+
+    #[test]
+    fn sidebar_toolbar_buttons_open_the_create_dialogs() {
+        let mut fixture = SidebarApp::new();
+        let buttons = crate::ui::sidebar::sidebar_toolbar_buttons(fixture.app.state.sidebar_area);
+        assert_eq!(buttons.len(), 2);
+        for (button, _, rect) in buttons {
+            fixture.app.state.dialog = DialogState::None;
+            handle_mouse_event(&mut fixture.app, crossterm::event::MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x, row: rect.y, modifiers: KeyModifiers::NONE });
+            let expected = match button {
+                crate::ui::sidebar::SidebarButton::NewFolder => DialogState::CreateFolder,
+                crate::ui::sidebar::SidebarButton::NewFile => DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown),
+            };
+            assert_eq!(fixture.app.state.dialog, expected);
+        }
+    }
+
+    #[test]
+    fn wheel_scrolls_the_hovered_pane_without_changing_focus_or_selection() {
+        let mut fixture = SidebarApp::new();
+        fixture.app.state.focus = Focus::Content;
+        let selected = fixture.app.vault.selected_sidebar_index;
+        handle_mouse_event(&mut fixture.app, crossterm::event::MouseEvent { kind: MouseEventKind::ScrollDown, column: 2, row: 5, modifiers: KeyModifiers::NONE });
+        assert_eq!(fixture.app.vault.sidebar_scroll, crate::ui::scroll::WHEEL_STEP);
+        assert_eq!(fixture.app.vault.selected_sidebar_index, selected);
+        assert_eq!(fixture.app.state.focus, Focus::Content);
+        let cursor = fixture.app.document.content_cursor;
+        fixture.app.state.focus = Focus::Sidebar;
+        handle_mouse_event(&mut fixture.app, crossterm::event::MouseEvent { kind: MouseEventKind::ScrollDown, column: 40, row: 5, modifiers: KeyModifiers::NONE });
+        assert!(fixture.app.document.content_viewport_pinned && fixture.app.document.content_wheel_pending);
+        assert_eq!(fixture.app.vault.sidebar_scroll, crate::ui::scroll::WHEEL_STEP);
+        assert_eq!(fixture.app.document.content_cursor, cursor);
+        assert_eq!(fixture.app.state.focus, Focus::Sidebar);
     }
 
     impl Drop for SidebarApp {

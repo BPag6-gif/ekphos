@@ -9,8 +9,9 @@ mod file_picker;
 mod graph_view;
 mod outline;
 mod panel;
+pub mod scroll;
 mod search_dialog;
-mod sidebar;
+pub mod sidebar;
 mod status_bar;
 mod task_view;
 mod theme_picker;
@@ -51,7 +52,7 @@ pub use dialogs::{
     render_empty_directory_dialog, render_help_dialog, render_keybinding_warning, render_onboarding_dialog, render_rename_folder_dialog, render_rename_note_dialog, render_unsaved_changes_dialog, render_welcome_dialog,
 };
 pub use outline::{render_outline, OutlineView};
-pub use sidebar::{render_sidebar, SidebarView};
+pub use sidebar::{render_sidebar, SidebarRender, SidebarView};
 pub use status_bar::render_status_bar;
 
 pub fn render(f: &mut Frame, app: &mut App) {
@@ -68,7 +69,7 @@ pub fn render(f: &mut Frame, app: &mut App) {
         .split(f.area());
     let main_constraints = main_layout_constraints(app.state.zen_mode, app.state.sidebar_collapsed, app.state.outline_collapsed, app.state.config.effective_sidebar_width_percent(), app.state.config.effective_outline_width_percent());
     let chunks = Layout::default().direction(Direction::Horizontal).constraints(main_constraints).split(vertical_chunks[0]);
-    let sidebar_area = render_sidebar(f, SidebarView { theme: &app.state.theme, config: &app.state.config, vault: &app.vault, search: &app.search, focus: app.state.focus, mode: app.editor.mode, minimized: app.is_sidebar_minimized() }, chunks[0]);
+    let sidebar_render = render_sidebar(f, SidebarView { theme: &app.state.theme, config: &app.state.config, vault: &app.vault, search: &app.search, focus: app.state.focus, mode: app.editor.mode, minimized: app.is_sidebar_minimized() }, chunks[0]);
     match app.editor.mode {
         Mode::Normal => match app.active_document_kind() {
             Some(crate::vault::VaultFileKind::Base) => base_view::render_base_view(f, app, chunks[1]),
@@ -84,8 +85,11 @@ pub fn render(f: &mut Frame, app: &mut App) {
         }
     }
     let outline = render_outline(f, OutlineView { theme: &app.state.theme, config: &app.state.config, document: &app.document, snapshot: app.document(), editor: &app.editor, focus: app.state.focus, minimized: app.is_outline_minimized() }, chunks[2]);
-    app.state.sidebar_area = sidebar_area;
+    app.state.sidebar_area = sidebar_render.area;
+    app.vault.sidebar_scroll = sidebar_render.scroll;
+    app.vault.sidebar_scroll_anchor = Some(app.vault.selected_sidebar_index);
     app.state.outline_area = outline.area;
+    app.document.outline_scroll_anchor = outline.state.selected();
     app.document.outline_state = outline.state;
     render_status_bar(f, app, vertical_chunks[1]);
     match app.state.dialog {
@@ -240,7 +244,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 2_737_915_595_076_798_973);
+        assert_eq!(fixture.hash(100, 30), 2_189_987_278_986_963_114);
     }
 
     #[test]
@@ -253,14 +257,14 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [11_602_399_305_202_422_691, 4_212_271_247_269_996_847, 2_737_915_595_076_798_973, 8_070_470_284_126_182_397]);
+        assert_eq!(actual, [9_545_930_362_269_224_520, 18_407_579_063_194_645_674, 2_189_987_278_986_963_114, 10_704_292_416_723_202_138]);
     }
 
     #[test]
     fn golden_edit_view_80x24() {
         let mut fixture = GoldenApp::new();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 15_822_003_958_405_314_542);
+        assert_eq!(fixture.hash(80, 24), 2_671_021_124_082_261_557);
     }
 
     #[test]
@@ -319,6 +323,35 @@ mod tests {
         }
         fixture.app.toggle_task_at(1);
         assert!(fixture.app.document.content_items.get(1).is_some_and(|item| matches!(item, crate::app::ContentItem::TaskItem { checked: true, .. })));
+    }
+
+    #[test]
+    fn sidebar_shows_create_buttons_and_wheel_scrolls_content_with_a_scrollbar() {
+        let body: String = (0..80).map(|i| format!("line {i}\n\n")).collect();
+        let mut fixture = GoldenApp::with_content(&body);
+        let buffer = draw(&mut fixture, 100, 20);
+        let sidebar = fixture.app.state.sidebar_area;
+        let toolbar = row_text(&buffer, sidebar.y + 1);
+        assert!(toolbar.contains("+📁") && toolbar.contains("+📄"), "{toolbar}");
+        let screen = (0..buffer.area.height).map(|y| row_text(&buffer, y)).collect::<Vec<_>>().join("\n");
+        if std::env::var_os("EKPHOS_DUMP").is_some() {
+            eprintln!("{screen}");
+        }
+        assert!(screen.contains('┃'), "content scrollbar thumb missing:\n{screen}");
+        for _ in 0..4 {
+            fixture.app.document.content_scroll_offset += crate::ui::scroll::WHEEL_STEP;
+            fixture.app.document.content_viewport_pinned = true;
+            fixture.app.document.content_wheel_pending = true;
+            draw(&mut fixture, 100, 20);
+        }
+        let top = fixture.app.document.content_scroll_offset - 1;
+        assert!(top >= 10, "viewport did not move: {top}");
+        assert!(fixture.app.document.content_cursor >= top, "cursor not pulled into view");
+        let buffer = draw(&mut fixture, 100, 20);
+        if std::env::var_os("EKPHOS_DUMP").is_some() {
+            eprintln!("{}", (0..buffer.area.height).map(|y| row_text(&buffer, y)).collect::<Vec<_>>().join("\n"));
+        }
+        assert_eq!(fixture.app.document.content_scroll_offset - 1, top, "redraw without wheel moved the viewport");
     }
 
     fn flat_fixture() -> GoldenApp {
@@ -474,14 +507,14 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 9_558_837_033_891_136_885);
+        assert_eq!(fixture.hash(100, 30), 5_930_047_121_618_003_266);
     }
 
     #[test]
     fn golden_edit_view_flat_80x24() {
         let mut fixture = flat_fixture();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 4_518_287_944_179_168_489);
+        assert_eq!(fixture.hash(80, 24), 12_306_916_265_883_391_346);
     }
 
     #[test]
@@ -655,7 +688,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 1_420_924_652_973_427_897);
+        assert_eq!(fixture.hash(100, 36), 4_429_546_955_824_341_124);
     }
 
     #[test]
@@ -977,7 +1010,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 15_714_349_546_688_206_610);
+        assert_eq!(fixture.hash(100, 30), 16_257_396_666_092_335_661);
     }
 
     #[test]
@@ -985,7 +1018,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 9_240_068_141_463_981_098);
+        assert_eq!(fixture.hash(72, 22), 7_578_793_836_951_574_825);
     }
 
     #[test]

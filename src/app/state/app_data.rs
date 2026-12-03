@@ -661,6 +661,10 @@ pub struct VaultState {
     pub target_folder: Option<PathBuf>,
     pub sort_mode: SortMode,
     pub cut_buffer: Option<CutItem>,
+    /// Top row of the sidebar list viewport (wheel-scrollable independently of the selection).
+    pub sidebar_scroll: usize,
+    /// Selection seen at the last frame; a change means the keyboard moved it and the viewport follows.
+    pub sidebar_scroll_anchor: Option<usize>,
 }
 
 impl VaultState {
@@ -679,6 +683,8 @@ impl VaultState {
             target_folder: None,
             sort_mode: SortMode::default(),
             cut_buffer: None,
+            sidebar_scroll: 0,
+            sidebar_scroll_anchor: None,
         }
     }
     pub(crate) fn replace(&mut self, vault: crate::vault::Vault) {
@@ -711,6 +717,12 @@ pub struct DocumentState {
     pub document_parse_count: u64,
     pub outline: Vec<OutlineItem>,
     pub outline_state: ListState,
+    /// Outline selection seen at the last frame (see `VaultState::sidebar_scroll_anchor`).
+    pub outline_scroll_anchor: Option<usize>,
+    /// Set once the content was wheel-scrolled: the viewport then stays put while the cursor moves inside it.
+    pub content_viewport_pinned: bool,
+    /// A wheel scroll is waiting for the next frame to pull the cursor into the new viewport.
+    pub content_wheel_pending: bool,
     pub content_cursor: usize,
     pub content_scroll_offset: usize,
     pub content_items: Vec<ContentItem>,
@@ -741,6 +753,9 @@ impl DocumentState {
             document_parse_count: 0,
             outline: Vec::new(),
             outline_state: ListState::default(),
+            outline_scroll_anchor: None,
+            content_viewport_pinned: false,
+            content_wheel_pending: false,
             content_cursor: 0,
             content_scroll_offset: 0,
             content_items: Vec::new(),

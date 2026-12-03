@@ -65,8 +65,16 @@ pub fn render_outline(f: &mut Frame, view: OutlineView<'_>, area: Rect) -> Outli
     if view.editor.mode != Mode::Edit {
         outline = outline.highlight_style(Style::default().bg(theme.selection).add_modifier(Modifier::BOLD)).highlight_symbol("▶ ");
     }
+    let len = view.document.outline.len();
+    let height = inner.height as usize;
+    let selected = view.document.outline_state.selected();
+    let top = super::scroll::resolve_list_offset(view.document.outline_state.offset(), view.document.outline_scroll_anchor, selected, len, height);
+    let mut drawn = ListState::default().with_offset(top);
+    drawn.select(super::scroll::visible_selection(selected, top, height));
+    f.render_stateful_widget(outline, inner, &mut drawn);
+    super::scroll::render_vertical_scrollbar(f, theme, area, inner, len, top, height);
     let mut state = view.document.outline_state;
-    f.render_stateful_widget(outline, inner, &mut state);
+    *state.offset_mut() = top;
     OutlineRender { area, state }
 }
 fn render_collapsed_outline(f: &mut Frame, view: &OutlineView<'_>, area: Rect) -> OutlineRender {
