@@ -91,6 +91,16 @@ pub fn run_app(terminal: &mut Terminal<CrosstermBackend<Box<dyn io::Write>>>, ap
     }
 }
 
+/// Same key again within this window = OS auto-repeat (initial repeat delay is far longer than a double tap is short).
+const KEY_REPEAT_WINDOW: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Record whether this key press is an auto-repeat of a held key (`app.state.key_is_repeat`).
+pub(super) fn note_key_repeat(app: &mut App, key: crossterm::event::KeyEvent) {
+    let now = std::time::Instant::now();
+    app.state.key_is_repeat = key.kind == KeyEventKind::Repeat || app.state.last_key_press.is_some_and(|(code, at)| code == key.code && now.duration_since(at) < KEY_REPEAT_WINDOW);
+    app.state.last_key_press = Some((key.code, now));
+}
+
 pub(super) fn process_events(_terminal: &mut Terminal<CrosstermBackend<Box<dyn io::Write>>>, app: &mut App, needs_render: &mut bool) -> io::Result<bool> {
     const MAX_EVENTS_PER_BATCH: u8 = 8;
     let mut count = 0u8;
@@ -103,7 +113,9 @@ pub(super) fn process_events(_terminal: &mut Terminal<CrosstermBackend<Box<dyn i
                 app.reload_on_focus();
                 app.state.needs_full_clear = true;
             }
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+            // Held keys arrive as repeated presses (or Repeat events on terminals that report them).
+            Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
+                note_key_repeat(app, key);
                 if handle_key_event(app, key)? {
                     return Ok(true);
                 }

@@ -244,6 +244,25 @@ pub struct SidebarItem {
     pub display_name: String,
 }
 
+/// Rows drawn after the last sidebar item that create things. Selected like any other row
+/// (`selected_sidebar_index == sidebar_items.len() + position`) and run on Enter or click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SidebarAction {
+    NewFolder,
+    NewFile,
+}
+
+impl SidebarAction {
+    pub const ALL: [SidebarAction; 2] = [SidebarAction::NewFolder, SidebarAction::NewFile];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SidebarAction::NewFolder => "+📁 New folder",
+            SidebarAction::NewFile => "+📄 New file",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum SidebarItemKind {
     Folder(Box<SidebarFolder>),

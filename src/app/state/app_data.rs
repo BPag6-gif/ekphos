@@ -1018,6 +1018,10 @@ pub struct UiState {
     pub dialog_error: Option<String>,
     pub content_area: Rect,
     pub sidebar_area: Rect,
+    /// Last key press and when it arrived, to tell a held (auto-repeating) key from a fresh press.
+    pub last_key_press: Option<(crossterm::event::KeyCode, std::time::Instant)>,
+    /// The key being handled is an auto-repeat of a held key.
+    pub key_is_repeat: bool,
     pub outline_area: Rect,
     pub mouse_hover_item: Option<usize>,
     pub content_item_rects: Vec<(usize, Rect)>,

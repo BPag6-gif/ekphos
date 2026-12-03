@@ -277,28 +277,8 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
             app.enter_edit_mode();
             update_cursor_style(app);
         }
-        AppCommand::CreateDocument => {
-            app.state.input_buffer.clear();
-            app.state.dialog_error = None;
-            let context_folder = app.get_current_context_folder();
-            if context_folder.as_ref() != Some(&app.state.config.notes_path()) {
-                app.vault.target_folder = context_folder;
-            } else {
-                app.vault.target_folder = None;
-            }
-            app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
-        }
-        AppCommand::CreateFolder => {
-            app.state.input_buffer.clear();
-            app.state.dialog_error = None;
-            let context_folder = app.get_current_context_folder();
-            if context_folder.as_ref() != Some(&app.state.config.notes_path()) {
-                app.vault.target_folder = context_folder;
-            } else {
-                app.vault.target_folder = None;
-            }
-            app.state.dialog = DialogState::CreateFolder;
-        }
+        AppCommand::CreateDocument => app.run_sidebar_action(crate::app::SidebarAction::NewFile),
+        AppCommand::CreateFolder => app.run_sidebar_action(crate::app::SidebarAction::NewFolder),
         AppCommand::DeleteItem => {
             if let Some(item) = app.vault.sidebar_items.get(app.vault.selected_sidebar_index) {
                 match &item.kind {

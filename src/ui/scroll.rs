@@ -9,7 +9,7 @@ use ratatui::{
 use crate::config::Theme;
 
 /// Rows moved per wheel notch.
-pub const WHEEL_STEP: usize = 3;
+pub const WHEEL_STEP: usize = 1;
 
 /// The first visible row of a list viewport.
 ///

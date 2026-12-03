@@ -135,15 +135,11 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                 let in_outline_area = app.state.outline_area.width > 0 && mouse_x >= app.state.outline_area.x && mouse_x < app.state.outline_area.x + app.state.outline_area.width && mouse_y >= app.state.outline_area.y && mouse_y < app.state.outline_area.y + app.state.outline_area.height;
                 if in_sidebar_area {
                     let list_top = crate::ui::sidebar::sidebar_list_top(app.state.sidebar_area);
-                    if let Some(button) = crate::ui::sidebar::sidebar_button_at(app.state.sidebar_area, mouse_x, mouse_y) {
+                    let clicked_row = (mouse_y >= list_top).then(|| app.vault.sidebar_scroll + (mouse_y - list_top) as usize);
+                    if let Some(action) = clicked_row.and_then(|row| app.sidebar_action_at(row)) {
+                        app.vault.selected_sidebar_index = clicked_row.unwrap_or_default();
                         app.state.focus = Focus::Sidebar;
-                        let command = match button {
-                            crate::ui::sidebar::SidebarButton::NewFolder => AppCommand::CreateFolder,
-                            crate::ui::sidebar::SidebarButton::NewFile => AppCommand::CreateDocument,
-                        };
-                        if app_command_available(app, command) {
-                            execute_app_command(app, command);
-                        }
+                        app.run_sidebar_action(action);
                     } else if mouse_y >= list_top && app.vault.sidebar_scroll + ((mouse_y - list_top) as usize) < app.vault.sidebar_items.len() {
                         let clicked_index = app.vault.sidebar_scroll + (mouse_y - list_top) as usize;
                         app.vault.selected_sidebar_index = clicked_index;
@@ -914,24 +910,44 @@ mod tests {
         }
 
         fn beta_click(&self, kind: MouseEventKind) -> crossterm::event::MouseEvent {
-            crossterm::event::MouseEvent { kind, column: 1, row: self.beta_sidebar_index() as u16 + 1 + crate::ui::sidebar::SIDEBAR_TOOLBAR_HEIGHT, modifiers: KeyModifiers::NONE }
+            crossterm::event::MouseEvent { kind, column: 1, row: self.beta_sidebar_index() as u16 + 1, modifiers: KeyModifiers::NONE }
         }
     }
 
     #[test]
-    fn sidebar_toolbar_buttons_open_the_create_dialogs() {
+    fn sidebar_action_rows_are_reachable_by_keyboard_and_mouse() {
         let mut fixture = SidebarApp::new();
-        let buttons = crate::ui::sidebar::sidebar_toolbar_buttons(fixture.app.state.sidebar_area);
-        assert_eq!(buttons.len(), 2);
-        for (button, _, rect) in buttons {
-            fixture.app.state.dialog = DialogState::None;
-            handle_mouse_event(&mut fixture.app, crossterm::event::MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x, row: rect.y, modifiers: KeyModifiers::NONE });
-            let expected = match button {
-                crate::ui::sidebar::SidebarButton::NewFolder => DialogState::CreateFolder,
-                crate::ui::sidebar::SidebarButton::NewFile => DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown),
-            };
-            assert_eq!(fixture.app.state.dialog, expected);
+        let items = fixture.app.vault.sidebar_items.len();
+        fixture.app.vault.selected_sidebar_index = items - 1;
+        fixture.app.next_sidebar_item();
+        assert_eq!(fixture.app.sidebar_action_at(fixture.app.vault.selected_sidebar_index), Some(crate::app::SidebarAction::NewFolder));
+        fixture.app.next_sidebar_item();
+        assert_eq!(fixture.app.sidebar_action_at(fixture.app.vault.selected_sidebar_index), Some(crate::app::SidebarAction::NewFile));
+        fixture.app.handle_sidebar_enter();
+        assert_eq!(fixture.app.state.dialog, DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown));
+        fixture.app.state.dialog = DialogState::None;
+        fixture.app.next_sidebar_item();
+        assert_eq!(fixture.app.vault.selected_sidebar_index, 0, "wraps to the top");
+        fixture.app.previous_sidebar_item();
+        assert_eq!(fixture.app.vault.selected_sidebar_index, items + 1, "wraps to the last action row");
+        handle_mouse_event(&mut fixture.app, crossterm::event::MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: 2, row: items as u16 + 1, modifiers: KeyModifiers::NONE });
+        assert_eq!(fixture.app.state.dialog, DialogState::CreateFolder);
+    }
+
+    #[test]
+    fn held_left_right_stops_at_the_outer_panes_but_a_fresh_press_wraps() {
+        let mut fixture = SidebarApp::new();
+        let right = crossterm::event::KeyEvent::new(KeyCode::Right, KeyModifiers::NONE);
+        fixture.app.state.focus = Focus::Sidebar;
+        for _ in 0..5 {
+            super::super::event_loop::note_key_repeat(&mut fixture.app, right);
+            fixture.app.toggle_focus(false);
         }
+        assert_eq!(fixture.app.state.focus, Focus::Outline, "held right stops at the outline");
+        fixture.app.state.last_key_press = None;
+        super::super::event_loop::note_key_repeat(&mut fixture.app, right);
+        fixture.app.toggle_focus(false);
+        assert_eq!(fixture.app.state.focus, Focus::Sidebar, "a fresh press still wraps");
     }
 
     #[test]

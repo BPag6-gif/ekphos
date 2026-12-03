@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use super::panel::{panel_surface, render_accent_bar, render_panel, PanelFrame, SurfaceKind};
-use crate::app::{CutItem, Focus, Mode, SearchState, SidebarItemKind, VaultState};
+use crate::app::{CutItem, Focus, Mode, SearchState, SidebarAction, SidebarItemKind, VaultState};
 use crate::config::{Config, Theme};
 
 pub struct SidebarView<'a> {
@@ -115,6 +115,14 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
             let display = format!("{}{}{}", indent, icon, display_name);
             ListItem::new(Line::from(Span::styled(display, style)))
         })
+        .chain(SidebarAction::ALL.iter().enumerate().map(|(offset, action)| {
+            let is_selected = view.vault.sidebar_items.len() + offset == view.vault.selected_sidebar_index;
+            let mut style = Style::default().fg(theme.primary);
+            if is_selected {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            ListItem::new(Line::from(Span::styled(action.label(), style)))
+        }))
         .collect();
     let focused = view.focus == Focus::Sidebar && view.mode == Mode::Normal;
     let title = if is_searching {
@@ -126,11 +134,9 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
         format!(" Notes ({}) [{}] ", note_count, view.vault.sort_mode.label())
     };
     let frame = PanelFrame { style, theme, title, focused, accent: theme.primary, surface: panel_surface(view.config, theme, SurfaceKind::Side) };
-    let panel_inner = render_panel(f, &frame, list_area);
-    render_sidebar_toolbar(f, theme, list_area);
-    let inner = Rect { y: panel_inner.y.saturating_add(SIDEBAR_TOOLBAR_HEIGHT), height: panel_inner.height.saturating_sub(SIDEBAR_TOOLBAR_HEIGHT), ..panel_inner };
+    let inner = render_panel(f, &frame, list_area);
     let sidebar = List::new(items).highlight_style(Style::default().bg(theme.selection).add_modifier(Modifier::BOLD)).highlight_symbol("");
-    let len = view.vault.sidebar_items.len();
+    let len = view.vault.sidebar_items.len() + SidebarAction::ALL.len();
     let height = inner.height as usize;
     let selected = Some(view.vault.selected_sidebar_index);
     let top = super::scroll::resolve_list_offset(view.vault.sidebar_scroll, view.vault.sidebar_scroll_anchor, selected, len, height);
@@ -140,65 +146,9 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
     super::scroll::render_vertical_scrollbar(f, theme, list_area, inner, len, top, height);
     SidebarRender { area: list_area, scroll: top }
 }
-/// Rows the "+ Folder / + File" toolbar takes at the top of the sidebar panel.
-pub const SIDEBAR_TOOLBAR_HEIGHT: u16 = 1;
-
-/// A clickable button in the sidebar toolbar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SidebarButton {
-    NewFolder,
-    NewFile,
-}
-
-/// The inner area of the sidebar panel. Both panel styles leave a title row on top and one column each side.
-fn sidebar_panel_inner(list_area: Rect) -> Rect {
-    Rect { x: list_area.x.saturating_add(1), y: list_area.y.saturating_add(1), width: list_area.width.saturating_sub(2), height: list_area.height.saturating_sub(1) }
-}
-
-/// First screen row of the note list (below the title row and the toolbar).
+/// First screen row of the sidebar list (below the panel's title row; both panel styles have one).
 pub fn sidebar_list_top(list_area: Rect) -> u16 {
-    sidebar_panel_inner(list_area).y.saturating_add(SIDEBAR_TOOLBAR_HEIGHT)
-}
-
-/// Each toolbar button with its label and screen rect. Labels shrink to icons when the sidebar is narrow.
-pub fn sidebar_toolbar_buttons(list_area: Rect) -> Vec<(SidebarButton, &'static str, Rect)> {
-    let inner = sidebar_panel_inner(list_area);
-    if inner.height == 0 || inner.width == 0 {
-        return Vec::new();
-    }
-    let wide = [(SidebarButton::NewFolder, "+📁 Folder"), (SidebarButton::NewFile, "+📄 File")];
-    let narrow = [(SidebarButton::NewFolder, "+📁"), (SidebarButton::NewFile, "+📄")];
-    let width_of = |labels: &[(SidebarButton, &str)]| labels.iter().map(|(_, label)| unicode_width::UnicodeWidthStr::width(*label) as u16 + 2).sum::<u16>();
-    let labels: &[(SidebarButton, &'static str)] = if width_of(&wide) <= inner.width {
-        &wide
-    } else if width_of(&narrow) <= inner.width {
-        &narrow
-    } else {
-        return Vec::new();
-    };
-    let mut x = inner.x;
-    labels
-        .iter()
-        .map(|(button, label)| {
-            let width = unicode_width::UnicodeWidthStr::width(*label) as u16;
-            let rect = Rect { x, y: inner.y, width, height: 1 };
-            x = x.saturating_add(width + 2);
-            (*button, *label, rect)
-        })
-        .collect()
-}
-
-/// Which toolbar button, if any, is at a screen cell.
-pub fn sidebar_button_at(list_area: Rect, column: u16, row: u16) -> Option<SidebarButton> {
-    let pointer = ratatui::layout::Position::new(column, row);
-    sidebar_toolbar_buttons(list_area).into_iter().find(|(_, _, rect)| rect.contains(pointer)).map(|(button, _, _)| button)
-}
-
-fn render_sidebar_toolbar(f: &mut Frame, theme: &Theme, list_area: Rect) {
-    let style = Style::default().fg(theme.primary).add_modifier(Modifier::BOLD);
-    for (_, label, rect) in sidebar_toolbar_buttons(list_area) {
-        f.render_widget(Paragraph::new(Span::styled(label, style)), rect);
-    }
+    list_area.y.saturating_add(1)
 }
 
 fn render_collapsed_sidebar(f: &mut Frame, view: &SidebarView<'_>, area: Rect) {

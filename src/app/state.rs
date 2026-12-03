@@ -258,6 +258,8 @@ impl AppBuilder {
                 dialog_error: None,
                 content_area: Rect::default(),
                 sidebar_area: Rect::default(),
+                last_key_press: None,
+                key_is_repeat: false,
                 outline_area: Rect::default(),
                 mouse_hover_item: None,
                 content_item_rects: Vec::new(),

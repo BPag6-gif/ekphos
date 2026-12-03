@@ -28,11 +28,39 @@ impl App {
         self.state.dialog = DialogState::EditorModeSelector;
     }
 
+    /// Sidebar rows reachable by keyboard: every item, then the `SidebarAction` rows.
+    pub fn sidebar_row_count(&self) -> usize {
+        self.vault.sidebar_items.len() + SidebarAction::ALL.len()
+    }
+
+    /// The action row at a sidebar row index, if it is one.
+    pub fn sidebar_action_at(&self, index: usize) -> Option<SidebarAction> {
+        index.checked_sub(self.vault.sidebar_items.len()).and_then(|offset| SidebarAction::ALL.get(offset).copied())
+    }
+
+    /// Open the create dialog for a sidebar action, targeting the folder of the current selection (vault root on action rows).
+    pub fn run_sidebar_action(&mut self, action: SidebarAction) {
+        if self.state.zen_mode {
+            return;
+        }
+        self.state.input_buffer.clear();
+        self.state.dialog_error = None;
+        let context_folder = self.get_current_context_folder();
+        self.vault.target_folder = if context_folder.as_ref() != Some(&self.state.config.notes_path()) { context_folder } else { None };
+        self.state.dialog = match action {
+            SidebarAction::NewFolder => DialogState::CreateFolder,
+            SidebarAction::NewFile => DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown),
+        };
+    }
+
     pub fn next_sidebar_item(&mut self) {
         if self.vault.sidebar_items.is_empty() {
             return;
         }
-        self.vault.selected_sidebar_index = (self.vault.selected_sidebar_index + 1) % self.vault.sidebar_items.len();
+        if self.state.key_is_repeat && self.vault.selected_sidebar_index + 1 >= self.sidebar_row_count() {
+            return; // a held key stops at the bottom instead of wrapping
+        }
+        self.vault.selected_sidebar_index = (self.vault.selected_sidebar_index + 1) % self.sidebar_row_count();
         self.sync_selected_note_from_sidebar();
         self.update_content_items();
         self.update_outline();
@@ -42,7 +70,10 @@ impl App {
         if self.vault.sidebar_items.is_empty() {
             return;
         }
-        self.vault.selected_sidebar_index = if self.vault.selected_sidebar_index == 0 { self.vault.sidebar_items.len() - 1 } else { self.vault.selected_sidebar_index - 1 };
+        if self.state.key_is_repeat && self.vault.selected_sidebar_index == 0 {
+            return; // a held key stops at the top instead of wrapping
+        }
+        self.vault.selected_sidebar_index = if self.vault.selected_sidebar_index == 0 { self.sidebar_row_count() - 1 } else { self.vault.selected_sidebar_index - 1 };
         self.sync_selected_note_from_sidebar();
         self.update_content_items();
         self.update_outline();
@@ -62,13 +93,17 @@ impl App {
         if self.vault.sidebar_items.is_empty() {
             return;
         }
-        self.vault.selected_sidebar_index = self.vault.sidebar_items.len() - 1;
+        self.vault.selected_sidebar_index = self.sidebar_row_count() - 1;
         self.sync_selected_note_from_sidebar();
         self.update_content_items();
         self.update_outline();
     }
 
     pub fn handle_sidebar_enter(&mut self) {
+        if let Some(action) = self.sidebar_action_at(self.vault.selected_sidebar_index) {
+            self.run_sidebar_action(action);
+            return;
+        }
         let item_info = self.vault.sidebar_items.get(self.vault.selected_sidebar_index).map(|item| match &item.kind {
             SidebarItemKind::Folder(folder) => (true, folder.path.clone(), None),
             SidebarItemKind::Note { note_id } => (false, PathBuf::new(), self.note_index_for_id(*note_id)),
@@ -107,6 +142,10 @@ impl App {
     }
 
     pub fn toggle_focus(&mut self, backwards: bool) {
+        // A held key walks to the leftmost/rightmost pane and stops there; a fresh press still wraps.
+        if self.state.key_is_repeat && matches!((self.state.focus, backwards), (Focus::Sidebar, true) | (Focus::Outline, false)) {
+            return;
+        }
         self.state.focus = match self.state.focus {
             Focus::Sidebar => {
                 if backwards {
