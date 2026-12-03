@@ -302,7 +302,7 @@ impl Editor {
         base_style
     }
     fn get_char_style_fast(&self, row_styles: &[Style], col: usize, row: usize, selection: Option<(Position, Position)>, block_selection: Option<(Position, Position)>) -> Style {
-        let base_style = row_styles.get(col).copied().unwrap_or_default();
+        let base_style = self.text_style.patch(row_styles.get(col).copied().unwrap_or_default());
         self.apply_selection_style(base_style, row, col, selection, block_selection)
     }
 }

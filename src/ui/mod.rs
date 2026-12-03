@@ -184,15 +184,15 @@ mod tests {
     use std::time::{Duration, Instant};
     use unicode_width::UnicodeWidthStr;
     static NEXT_GOLDEN_ROOT: AtomicU64 = AtomicU64::new(0);
-    struct GoldenApp {
-        app: App,
+    pub(super) struct GoldenApp {
+        pub(super) app: App,
         root: PathBuf,
     }
     impl GoldenApp {
         fn new() -> Self {
             Self::with_content("---\ntags: [golden]\n---\n# Golden fixture\n\nA [[fixture]] link.\n\n- [ ] stable task\n")
         }
-        fn with_content(content: &str) -> Self {
+        pub(super) fn with_content(content: &str) -> Self {
             let id = NEXT_GOLDEN_ROOT.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!("ekphos-golden-{}-{id}", std::process::id()));
             let vault = root.join("vault");
@@ -549,7 +549,7 @@ mod tests {
         fixture
     }
 
-    fn draw(fixture: &mut GoldenApp, width: u16, height: u16) -> ratatui::buffer::Buffer {
+    pub(super) fn draw(fixture: &mut GoldenApp, width: u16, height: u16) -> ratatui::buffer::Buffer {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
@@ -1094,5 +1094,25 @@ mod tests {
         let chunks = Layout::default().direction(Direction::Horizontal).constraints(main_layout_constraints(false, false, false, 95, 95)).split(Rect::new(0, 0, 40, 20));
         assert!(chunks[1].width >= 20);
         assert_eq!(chunks.iter().map(|chunk| chunk.width).sum::<u16>(), 40);
+    }
+}
+#[cfg(test)]
+mod edit_colours {
+    #[test]
+    fn editing_keeps_the_preview_background_and_plain_text_colour() {
+        let mut fixture = super::tests::GoldenApp::with_content("plain words here\n");
+        let preview = super::tests::draw(&mut fixture, 100, 12);
+        let content = fixture.app.state.content_area;
+        let plain_preview = (content.x..content.right()).map(|x| &preview[(x, content.y)]).find(|cell| cell.symbol() == "p").cloned().unwrap();
+        fixture.app.enter_edit_mode();
+        let edit = super::tests::draw(&mut fixture, 100, 12);
+        let plain_edit = (content.x..content.right()).map(|x| &edit[(x, content.y)]).find(|cell| cell.symbol() == "p").cloned().unwrap();
+        assert_eq!(plain_edit.fg, plain_preview.fg, "plain text colour changed when editing");
+        assert_eq!(plain_edit.bg, plain_preview.bg, "text background changed when editing");
+        for y in content.y..content.bottom() {
+            for x in content.x..content.right() {
+                assert_eq!(edit[(x, y)].bg, preview[(content.x, content.bottom() - 1)].bg, "editor background differs at ({x},{y})");
+            }
+        }
     }
 }

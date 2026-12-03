@@ -382,6 +382,8 @@ pub struct Editor {
     right_padding: u16,
     block: Option<Block<'static>>,
     cursor_line_style: Style,
+    /// Base style under every text cell (plain text colour and panel background), patched by highlights.
+    text_style: Style,
     selection_style: Style,
     clipboard: Option<String>,
     clipboard_linewise: bool,

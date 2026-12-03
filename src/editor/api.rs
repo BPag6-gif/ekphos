@@ -22,6 +22,7 @@ impl Editor {
             right_padding: 1,
             block: None,
             cursor_line_style: Style::default(),
+            text_style: Style::default(),
             selection_style: Style::default().bg(ratatui::style::Color::DarkGray),
             clipboard: None,
             clipboard_linewise: false,
@@ -145,6 +146,11 @@ impl Editor {
     }
     pub fn set_block(&mut self, block: Block<'static>) {
         self.block = Some(block);
+    }
+
+    /// Plain-text style: colour and background used where no highlight applies.
+    pub fn set_text_style(&mut self, style: Style) {
+        self.text_style = style;
     }
 
     pub fn set_cursor_line_style(&mut self, style: Style) {

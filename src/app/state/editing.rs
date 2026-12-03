@@ -125,6 +125,12 @@ impl App {
     }
 
     pub fn update_editor_block(&mut self) {
+        // Editing keeps the preview's look: same plain-text colour and the same panel background.
+        let mut text_style = Style::default().fg(self.state.theme.content.text);
+        if let Some(bg) = panel_surface(&self.state.config, &self.state.theme, SurfaceKind::Content) {
+            text_style = text_style.bg(bg);
+        }
+        self.editor.set_text_style(text_style);
         if self.state.config.editor.mode == EditingMode::Standard {
             self.editor.block_accent = self.state.theme.success;
             if self.state.zen_mode {
