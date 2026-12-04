@@ -54,6 +54,8 @@ struct RenderContext<'a> {
     selected_link: usize,
     has_link: bool,
     big: BigMode,
+    /// Spaces after each blockquote bar (`content.blockquote_indent`).
+    quote_indent: usize,
 }
 
 /// Whether a heading may be drawn as big text (Kitty text sizing) in this render call.
@@ -68,11 +70,16 @@ enum BigMode {
 
 impl<'a> RenderContext<'a> {
     fn new(theme: &'a Theme, area: Rect, is_cursor: bool, selected_link: usize, has_link: bool) -> Self {
-        Self { theme, area, is_cursor, selected_link, has_link, big: BigMode::Off }
+        Self { theme, area, is_cursor, selected_link, has_link, big: BigMode::Off, quote_indent: 1 }
     }
 
     fn with_big(mut self, mode: BigMode) -> Self {
         self.big = mode;
+        self
+    }
+
+    fn with_quote_indent(mut self, indent: usize) -> Self {
+        self.quote_indent = indent;
         self
     }
 }

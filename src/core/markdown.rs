@@ -121,7 +121,13 @@ impl Callout<'_> {
 }
 
 pub fn callout(line: &str) -> Option<Callout<'_>> {
-    let body = line.strip_prefix('>')?.trim_start().strip_prefix("[!")?;
+    line.starts_with('>').then(|| callout_from(line, 1)).flatten()
+}
+
+/// A `[!kind]` callout marker that starts at byte `from` of `line` (after optional spaces). `marker_end`
+/// and the other ranges stay relative to the whole `line`.
+pub fn callout_from(line: &str, from: usize) -> Option<Callout<'_>> {
+    let body = line.get(from..)?.trim_start().strip_prefix("[!")?;
     let name_len = body.find(']')?;
     let name = &body[..name_len];
     if name.is_empty() || name.contains(char::is_whitespace) {
@@ -143,9 +149,73 @@ pub fn callout(line: &str) -> Option<Callout<'_>> {
     Some(Callout { kind: CalloutKind::from_name(name), name, fold, title: rest.trim(), marker_end })
 }
 
-pub fn quote_body(line: &str) -> Option<&str> {
-    let rest = line.strip_prefix('>')?;
-    Some(rest.strip_prefix([' ', '\t']).unwrap_or(rest))
+/// How deeply a line is quoted and where its body starts.
+///
+/// Every level is a `>` that may be followed by one space (or tab); between levels up to three further
+/// spaces are allowed, so `>>>`, `> > >` and `>  > >` all nest three deep (CommonMark). The first marker
+/// must be the first character of the line. The body keeps any spaces beyond the one that follows the last
+/// marker. A line with no leading `>` is not quoted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuoteLine<'a> {
+    pub depth: usize,
+    /// Byte offset in the line where the body begins.
+    pub body_start: usize,
+    pub body: &'a str,
+}
+
+pub fn quote_line(line: &str) -> Option<QuoteLine<'_>> {
+    let mut depth = 0;
+    let body_start = scan_quote_markers(line, |_| depth += 1)?;
+    Some(QuoteLine { depth, body_start, body: &line[body_start..] })
+}
+
+/// The character ranges of the `>` markers of a quoted line, for syntax highlighting: one per nesting
+/// level. The flag is set on a `[!kind]` callout marker that follows the last `>`; its range then extends
+/// over that marker (fold sign included). Leading whitespace before the first `>` is skipped; an empty
+/// result means the line is not quoted.
+pub fn quote_marker_ranges(line: &str) -> Vec<(Range<usize>, bool)> {
+    let trimmed = line.trim_start();
+    let char_start = line[..line.len() - trimmed.len()].chars().count();
+    let mut offsets = Vec::new();
+    if scan_quote_markers(trimmed, |offset| offsets.push(offset)).is_none() {
+        return Vec::new();
+    }
+    let last = offsets.len() - 1;
+    offsets
+        .iter()
+        .enumerate()
+        .map(|(level, &offset)| {
+            let start = char_start + trimmed[..offset].chars().count();
+            match (level == last).then(|| callout_from(trimmed, offset + 1)).flatten() {
+                Some(callout) => (start..char_start + trimmed[..callout.marker_end].chars().count(), true),
+                None => (start..start + 1, false),
+            }
+        })
+        .collect()
+}
+
+fn scan_quote_markers(line: &str, mut on_marker: impl FnMut(usize)) -> Option<usize> {
+    let bytes = line.as_bytes();
+    if bytes.first() != Some(&b'>') {
+        return None;
+    }
+    let mut position = 0;
+    loop {
+        on_marker(position);
+        position += 1;
+        if matches!(bytes.get(position), Some(b' ' | b'\t')) {
+            position += 1;
+        }
+        let mut lookahead = position;
+        while lookahead < position + 3 && bytes.get(lookahead) == Some(&b' ') {
+            lookahead += 1;
+        }
+        if bytes.get(lookahead) == Some(&b'>') {
+            position = lookahead;
+        } else {
+            return Some(position);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -833,11 +903,46 @@ mod tests {
     }
 
     #[test]
-    fn quote_body_strips_one_marker_and_its_space() {
-        assert_eq!(quote_body("> text"), Some("text"));
-        assert_eq!(quote_body(">"), Some(""));
-        assert_eq!(quote_body(">> nested"), Some("> nested"));
-        assert_eq!(quote_body("text"), None);
+    fn quote_depth_counts_every_marker_however_it_is_spaced() {
+        fn depth(line: &str) -> Option<(usize, &str)> {
+            quote_line(line).map(|quote| (quote.depth, quote.body))
+        }
+        assert_eq!(depth("> text"), Some((1, "text")));
+        assert_eq!(depth(">text"), Some((1, "text")));
+        assert_eq!(depth(">"), Some((1, "")));
+        assert_eq!(depth(">>"), Some((2, "")));
+        assert_eq!(depth(">> nested"), Some((2, "nested")));
+        assert_eq!(depth("> > > three"), Some((3, "three")));
+        assert_eq!(depth(">>> three"), Some((3, "three")));
+        assert_eq!(depth("> >> mixed"), Some((3, "mixed")));
+        assert_eq!(depth(">  > two spaces between"), Some((2, "two spaces between")));
+        assert_eq!(depth(">>>>>> six"), Some((6, "six")));
+        assert_eq!(depth(&format!("{} deep", ">".repeat(40))), Some((40, "deep")));
+        assert_eq!(depth(">  indented body"), Some((1, " indented body")));
+        assert_eq!(depth(">     > code-like, not a marker"), Some((1, "    > code-like, not a marker")));
+        assert_eq!(depth(">\t> tab"), Some((2, "tab")));
+        assert_eq!(depth("text > not quoted"), None);
+        assert_eq!(depth(" > indented first marker"), None);
+        assert_eq!(quote_line("> > x").unwrap().body_start, 4);
+    }
+
+    #[test]
+    fn quote_markers_are_highlighted_one_per_level() {
+        let ranges = |line: &str| quote_marker_ranges(line).into_iter().map(|(range, callout)| (range.start, range.end, callout)).collect::<Vec<_>>();
+        assert_eq!(ranges("> > > x"), [(0, 1, false), (2, 3, false), (4, 5, false)]);
+        assert_eq!(ranges(">>x"), [(0, 1, false), (1, 2, false)]);
+        assert_eq!(ranges("  > 你好"), [(2, 3, false)]);
+        assert_eq!(ranges("> > [!tip]- Title"), [(0, 1, false), (2, 11, true)]);
+        assert_eq!(ranges("> [!note] Title"), [(0, 9, true)]);
+        assert!(ranges("plain").is_empty());
+    }
+
+    #[test]
+    fn callouts_nest_inside_quotes() {
+        let line = "> > [!tip]+ Inner";
+        assert!(callout(line).is_none());
+        let nested = callout_from(line, quote_line(line).unwrap().body_start).unwrap();
+        assert_eq!((nested.kind, nested.fold, nested.title), (CalloutKind::Tip, CalloutFold::Expanded, "Inner"));
     }
 
     #[test]

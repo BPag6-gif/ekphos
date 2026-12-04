@@ -251,3 +251,27 @@ fn rendered_heading_blocks_are_big_and_the_cursor_block_stays_raw_source() {
     assert!(big_cells(&fixture).is_empty());
     assert_eq!(fixture.row_with("Some text"), Some(2));
 }
+
+#[test]
+fn rendered_nested_quotes_use_the_configured_step_and_clicks_land_on_the_clicked_word() {
+    for indent in [1u16, 3] {
+        let mut fixture = LiveApp::new("first\n\n> > quoted words here\n\nlast\n", 20);
+        fixture.app.state.config.content.blockquote_indent = indent;
+        fixture.cursor_to(0, 0);
+        let bars = format!("┃{}", " ".repeat(indent as usize)).repeat(2);
+        let row = fixture.row_with(&format!("{bars}quoted words here")).unwrap_or_else(|| panic!("indent {indent}: {:#?}", fixture.rows()));
+        let area = fixture.app.editor.editor_area;
+        let column = fixture.rows()[row][..fixture.rows()[row].find("words").unwrap()].chars().count() as u16;
+        fixture.click(area.x + 1 + column, area.y + 1 + row as u16);
+        assert_eq!(fixture.app.editor.cursor(), (2, "> > quoted ".len()), "indent {indent}: a click on a word of a nested quote lands on that word");
+    }
+}
+
+#[test]
+fn the_raw_cursor_block_of_a_nested_quote_keeps_its_source_markers() {
+    let mut fixture = LiveApp::new("first\n\n> > > deep quote\n", 20);
+    fixture.cursor_to(2, 0);
+    assert!(fixture.has("> > > deep quote"), "{:#?}", fixture.rows());
+    fixture.cursor_to(0, 0);
+    assert!(fixture.has("┃ ┃ ┃ deep quote") && !fixture.has(">"), "{:#?}", fixture.rows());
+}

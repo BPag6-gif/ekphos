@@ -33,7 +33,7 @@ pub(super) fn render_content_line<F>(
 where
     F: Fn(&str) -> bool,
 {
-    let RenderContext { theme, mut area, is_cursor, selected_link, has_link, big } = context;
+    let RenderContext { theme, mut area, is_cursor, selected_link, has_link, big, quote_indent } = context;
     let line = &normalize_whitespace(line);
     let cursor_indicator = if is_cursor { "▶ " } else { "  " };
     let available_width = (area.width as usize).saturating_sub(1); // 1 char right padding
@@ -57,13 +57,16 @@ where
             area = Rect { y: area.y.saturating_add(skipped), height: area.height.saturating_sub(skipped), ..area };
         }
     }
-    let styled_line = if let Some(kind) = callout {
+    let quote_lines = if callout.is_some() || line.starts_with('>') {
         let selected = if is_cursor { Some(selected_link) } else { None };
-        let body = crate::core::markdown::quote_body(line).unwrap_or(line);
-        let mut spans = vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled("┃ ", Style::default().fg(callout_color(theme, kind)))];
-        spans.extend(callout_body_spans(body, theme, selected, wiki_link_validator, math_states));
-        Line::from(spans)
-    } else if line.starts_with("###### ") {
+        QuoteDraw { theme, callout, indent: quote_indent, available_width, selected, validator: wiki_link_validator.as_ref(), math_states }.lines(line, cursor_indicator, has_link.then(|| Span::styled(" Open ↗", Style::default().fg(content_theme.link))))
+    } else {
+        None
+    };
+    if let Some(quote_lines) = quote_lines {
+        return draw_content_rows(f, quote_lines, math_states, area, (is_cursor, theme));
+    }
+    let styled_line = if line.starts_with("###### ") {
         Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled(line.trim_start_matches("###### "), Style::default().fg(content_theme.text).add_modifier(Modifier::ITALIC))])
     } else if line.starts_with("##### ") {
         Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled(line.trim_start_matches("##### "), Style::default().fg(content_theme.heading4).add_modifier(Modifier::BOLD))])
@@ -87,19 +90,6 @@ where
         spans.push(Span::styled("• ", Style::default().fg(content_theme.list_marker)));
         spans.extend(parse_inline_formatting_with_math(body, theme, selected, wiki_link_validator, math_states));
         Line::from(spans)
-    } else if line.starts_with("> ") {
-        let selected = if is_cursor { Some(selected_link) } else { None };
-        let content = line.trim_start_matches("> ");
-        let mut spans = vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled("┃ ", Style::default().fg(content_theme.blockquote))];
-        let formatted = parse_inline_formatting_with_math(content, theme, selected, wiki_link_validator, math_states);
-        for span in formatted {
-            let mut style = span.style;
-            if style.fg.is_none() || style.fg == Some(content_theme.text) {
-                style = style.fg(content_theme.blockquote).add_modifier(Modifier::ITALIC);
-            }
-            spans.push(Span::styled(span.content, style));
-        }
-        Line::from(spans)
     } else {
         let selected = if is_cursor { Some(selected_link) } else { None };
         let mut spans = vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning))];
@@ -114,10 +104,12 @@ where
         styled_line
     };
     let wrapped_lines = wrap_line_for_cursor(final_line.spans, available_width, theme);
-    let (mut wrapped_lines, placements) = extract_inline_math_placements(wrapped_lines, math_states, area);
-    if let Some(kind) = callout {
-        continue_callout_bar(&mut wrapped_lines, callout_color(theme, kind));
-    }
+    draw_content_rows(f, wrapped_lines, math_states, area, (is_cursor, theme))
+}
+
+/// Draw the wrapped rows of a text item (making room for inline math) and report where the math goes.
+fn draw_content_rows(f: &mut Frame, wrapped_lines: Vec<Line<'_>>, math_states: &[InlineMathRenderState], area: Rect, (is_cursor, theme): (bool, &Theme)) -> Vec<InlineMathPlacement> {
+    let (wrapped_lines, placements) = extract_inline_math_placements(wrapped_lines, math_states, area);
     let bg_style = if is_cursor { Style::default().bg(theme.selection) } else { Style::default() };
     for (i, wrapped_line) in wrapped_lines.iter().enumerate() {
         let line_area = Rect { x: area.x, y: area.y.saturating_add(i as u16), width: area.width, height: 1 };
@@ -234,24 +226,96 @@ fn callout_title_spans(callout: &Callout<'_>, theme: &Theme) -> Vec<Span<'static
     spans
 }
 
+/// One `┃` bar of a quote or callout level, followed by `indent` spaces.
+fn quote_bar(color: Color, indent: usize) -> Span<'static> {
+    Span::styled(format!("┃{}", " ".repeat(indent)), Style::default().fg(color))
+}
+
+/// How many of a quote's `depth` bars are drawn. Very deep quotes keep their text readable: the bars never
+/// take more than half of the row.
+pub(super) fn quote_bars_drawn(depth: usize, indent: usize, available_width: usize) -> usize {
+    depth.min(((available_width / 2).saturating_sub(2) / (1 + indent)).max(1))
+}
+
+/// Columns the bars of a `depth`-deep quote take in a pane `width` columns wide.
+pub(super) fn quote_bars_width(depth: usize, indent: usize, width: u16) -> usize {
+    quote_bars_drawn(depth, indent, (width as usize).saturating_sub(1)) * (1 + indent)
+}
+
+/// How a quoted line is drawn: its bars (one per nesting level), then its body. Rendering, row measurement and
+/// click mapping all build their rows from this one description, so they can never disagree.
+pub(super) struct QuoteDraw<'a, F> {
+    pub(super) theme: &'a Theme,
+    /// The callout the line belongs to: its own bar (the outermost one) takes the callout's colour.
+    pub(super) callout: Option<CalloutKind>,
+    /// Spaces after each bar (`content.blockquote_indent`).
+    pub(super) indent: usize,
+    /// Columns available to a row (after the pane's right padding).
+    pub(super) available_width: usize,
+    pub(super) selected: Option<usize>,
+    pub(super) validator: Option<F>,
+    pub(super) math_states: &'a [InlineMathRenderState],
+}
+
+impl<'a, F: Fn(&str) -> bool> QuoteDraw<'a, F> {
+    /// The bars and the body spans of `line`; `None` when the line is not quoted.
+    pub(super) fn parts<'l>(self, line: &'l str) -> Option<(Vec<Span<'static>>, Vec<Span<'l>>)> {
+        let theme = self.theme;
+        let content_theme = &theme.content;
+        let quote = crate::core::markdown::quote_line(line)?;
+        let nested_callout = (quote.depth >= 2).then(|| crate::core::markdown::callout_from(line, quote.body_start)).flatten();
+        let outer = self.callout.map_or(content_theme.blockquote, |kind| callout_color(theme, kind));
+        let drawn = quote_bars_drawn(quote.depth, self.indent, self.available_width);
+        let bars = (0..drawn)
+            .map(|level| {
+                let color = match (&nested_callout, level) {
+                    (Some(nested), level) if level + 1 == quote.depth => callout_color(theme, nested.kind),
+                    (_, 0) => outer,
+                    _ => content_theme.blockquote,
+                };
+                quote_bar(color, self.indent)
+            })
+            .collect();
+        let body = if let Some(nested) = nested_callout {
+            callout_title_spans(&nested, theme)
+        } else if self.callout.is_some() && quote.depth == 1 {
+            callout_body_spans(quote.body, theme, self.selected, self.validator, self.math_states)
+        } else {
+            parse_inline_formatting_with_math(quote.body, theme, self.selected, self.validator, self.math_states)
+                .into_iter()
+                .map(|span| {
+                    let style = if span.style.fg.is_none() || span.style.fg == Some(content_theme.text) { span.style.fg(content_theme.blockquote).add_modifier(Modifier::ITALIC) } else { span.style };
+                    Span::styled(span.content, style)
+                })
+                .collect()
+        };
+        Some((bars, body))
+    }
+
+    /// The wrapped rows of a quoted line: the cursor marker and the bars lead every row, so continuation
+    /// rows keep all the bars of their depth. `tail` is appended to the body (the "Open" hint).
+    pub(super) fn lines<'l>(self, line: &'l str, cursor_indicator: &'static str, tail: Option<Span<'l>>) -> Option<Vec<Line<'l>>> {
+        let available_width = self.available_width;
+        let warning = self.theme.warning;
+        let (bars, mut body) = self.parts(line)?;
+        body.extend(tail);
+        let mut prefix = vec![Span::styled(cursor_indicator, Style::default().fg(warning))];
+        let mut continuation = vec![Span::raw("  ")];
+        prefix.extend(bars.iter().cloned());
+        continuation.extend(bars);
+        if available_width == 0 {
+            prefix.extend(body);
+            return Some(vec![Line::from(prefix)]);
+        }
+        Some(wrap_with_prefix(prefix, continuation, body, available_width))
+    }
+}
+
 fn callout_body_spans<'a, F>(body: &'a str, theme: &Theme, selected: Option<usize>, wiki_link_validator: Option<F>, math_states: &[InlineMathRenderState]) -> Vec<Span<'a>>
 where
     F: Fn(&str) -> bool,
 {
     let content_theme = &theme.content;
-    if let Some(nested) = crate::core::markdown::callout(body) {
-        let mut spans = vec![Span::styled("┃ ", Style::default().fg(callout_color(theme, nested.kind)))];
-        spans.extend(callout_title_spans(&nested, theme));
-        return spans;
-    }
-    if let Some(quoted) = crate::core::markdown::quote_body(body) {
-        let mut spans = vec![Span::styled("┃ ", Style::default().fg(content_theme.blockquote))];
-        spans.extend(parse_inline_formatting_with_math(quoted, theme, selected, wiki_link_validator, math_states).into_iter().map(|span| {
-            let style = if span.style.fg.is_none() || span.style.fg == Some(content_theme.text) { span.style.fg(content_theme.blockquote).add_modifier(Modifier::ITALIC) } else { span.style };
-            Span::styled(span.content, style)
-        }));
-        return spans;
-    }
     if let Some(heading) = crate::core::markdown::heading(body) {
         let color = match heading.level {
             1 => content_theme.heading1,
@@ -269,40 +333,32 @@ where
     parse_inline_formatting_with_math(body, theme, selected, wiki_link_validator, math_states)
 }
 
-fn continue_callout_bar(lines: &mut [Line<'_>], color: Color) {
-    for line in lines.iter_mut().skip(1) {
-        if line.spans.first().is_some_and(|indent| indent.content == "    ") {
-            line.spans.splice(0..1, [Span::raw("  "), Span::styled("┃ ", Style::default().fg(color))]);
-        }
-    }
-}
-
-fn callout_header_spans<'a>(callout: &Callout<'_>, theme: &Theme, cursor_indicator: &'a str, folded: Option<bool>) -> Vec<Span<'a>> {
+/// The wrapped rows of a callout header (`> [!kind]± title`); the bar leads every row.
+fn callout_header_lines<'a>(callout: &Callout<'_>, theme: &Theme, cursor_indicator: &'a str, folded: Option<bool>, indent: usize, available_width: usize) -> Vec<Line<'a>> {
     let color = callout_color(theme, callout.kind);
-    let mut spans = vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled("┃ ", Style::default().fg(color))];
-    spans.extend(callout_title_spans(callout, theme));
+    let prefix = vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), quote_bar(color, indent)];
+    let mut content = callout_title_spans(callout, theme);
     if let Some(folded) = folded {
-        spans.push(Span::styled(if folded { " ▸" } else { " ▾" }, Style::default().fg(color)));
+        content.push(Span::styled(if folded { " ▸" } else { " ▾" }, Style::default().fg(color)));
     }
-    spans
+    let continuation = vec![Span::raw("  "), quote_bar(color, indent)];
+    if available_width == 0 {
+        return vec![Line::from(prefix.into_iter().chain(content).collect::<Vec<_>>())];
+    }
+    wrap_with_prefix(prefix, continuation, content, available_width)
 }
 
-pub(super) fn callout_header_height(line: &str, inner_width: u16, theme: &Theme) -> u16 {
-    crate::core::markdown::callout(line).map_or(1, |callout| {
-        let spans = callout_header_spans(&callout, theme, "  ", (callout.fold != CalloutFold::Fixed).then_some(false));
-        (wrap_line_for_cursor(spans, (inner_width as usize).saturating_sub(1), theme).len() as u16).max(1)
-    })
+pub(super) fn callout_header_height(line: &str, inner_width: u16, theme: &Theme, indent: usize) -> u16 {
+    crate::core::markdown::callout(line).map_or(1, |callout| (callout_header_lines(&callout, theme, "  ", (callout.fold != CalloutFold::Fixed).then_some(false), indent, (inner_width as usize).saturating_sub(1)).len() as u16).max(1))
 }
 
 pub(super) fn render_callout_header(f: &mut Frame, line: &str, folded: bool, context: RenderContext<'_>) {
-    let RenderContext { theme, area, is_cursor, .. } = context;
+    let RenderContext { theme, area, is_cursor, quote_indent, .. } = context;
     let Some(callout) = crate::core::markdown::callout(line) else {
         return;
     };
     let cursor_indicator = if is_cursor { "▶ " } else { "  " };
-    let spans = callout_header_spans(&callout, theme, cursor_indicator, (callout.fold != CalloutFold::Fixed).then_some(folded));
-    let mut wrapped_lines = wrap_line_for_cursor(spans, (area.width as usize).saturating_sub(1), theme);
-    continue_callout_bar(&mut wrapped_lines, callout_color(theme, callout.kind));
+    let wrapped_lines = callout_header_lines(&callout, theme, cursor_indicator, (callout.fold != CalloutFold::Fixed).then_some(folded), quote_indent, (area.width as usize).saturating_sub(1));
     let bg_style = if is_cursor { Style::default().bg(theme.selection) } else { Style::default() };
     for (i, wrapped_line) in wrapped_lines.into_iter().enumerate() {
         let line_area = Rect { x: area.x, y: area.y.saturating_add(i as u16), width: area.width, height: 1 };

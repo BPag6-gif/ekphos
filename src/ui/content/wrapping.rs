@@ -161,6 +161,12 @@ pub(super) fn rendered_col_for_wrapped_click(spans: Vec<Span<'_>>, available_wid
         }
     }
     let wrapped_lines = wrap_line_for_cursor(spans, available_width, theme);
+    rendered_col_in_rows(prefix_width, &original_content, &wrapped_lines, visual_row, visual_col)
+}
+
+/// [`rendered_col_for_wrapped_click`] for rows that were wrapped elsewhere: `prefix_width` columns lead
+/// every row, `original_content` is the unwrapped text after the prefix.
+fn rendered_col_in_rows(prefix_width: usize, original_content: &str, wrapped_lines: &[Line<'_>], visual_row: usize, visual_col: usize) -> Option<usize> {
     let mut search_start = 0usize;
     for (row, line) in wrapped_lines.iter().enumerate() {
         let rendered_line: String = line.spans.iter().map(|span| span.content.as_ref()).collect();
@@ -192,6 +198,32 @@ pub(super) fn rendered_col_for_wrapped_click(spans: Vec<Span<'_>>, available_wid
     None
 }
 
+/// Click column of a quoted line, in the unwrapped coordinates link metadata uses: that metadata measures the
+/// raw source line behind a 2-column marker, whose `>` markers are narrower or wider than the drawn bars.
+fn quote_click_col(app: &App, index: usize, line: &str, callout: Option<crate::core::markdown::CalloutKind>, item_area: Rect, mouse: (u16, u16)) -> Option<usize> {
+    let quote = crate::core::markdown::quote_line(line)?;
+    let visual_row = mouse.1.saturating_sub(item_area.y) as usize;
+    let visual_col = mouse.0.saturating_sub(item_area.x) as usize;
+    let available_width = (item_area.width as usize).saturating_sub(1);
+    let cursor_indicator = if app.document.content_cursor == index { "▶ " } else { "  " };
+    let math_states = inline_math_states_for_click(app, index, line);
+    let draw = || QuoteDraw { theme: &app.state.theme, callout, indent: app.state.config.content.effective_blockquote_indent(), available_width, selected: None, validator: None::<fn(&str) -> bool>, math_states: &math_states };
+    let tail = (app.item_has_link_at(index) && (app.document.content_cursor == index || app.state.mouse_hover_item == Some(index))).then(|| Span::styled(" Open ↗", Style::default()));
+    let (bars, mut body) = draw().parts(line)?;
+    body.extend(tail.clone());
+    let prefix_width = 2 + bars.iter().map(|bar| display_width(&bar.content)).sum::<usize>();
+    let wrapped = draw().lines(line, cursor_indicator, tail)?;
+    let mut flat = vec![Span::raw("  ")];
+    flat.extend(bars);
+    flat.extend(body.iter().cloned());
+    let math_columns = inline_math_column_adjustments(&flat, line, &math_states);
+    let source_row = inline_math_source_row_for_click(&wrapped, &math_states, visual_row, visual_col)?;
+    let original_content: String = body.iter().map(|span| span.content.as_ref()).collect();
+    let rendered_col = remap_inline_math_column(rendered_col_in_rows(prefix_width, &original_content, &wrapped, source_row, visual_col)?, &math_columns);
+    // Link columns count the source markers (`> > `), not the bars.
+    Some(add_signed(rendered_col, (2 + display_width(&line[..quote.body_start])) as isize - prefix_width as isize))
+}
+
 /// Convert mouse coordinates for prose/task items into the unwrapped rendered
 /// column used by link metadata. Other item types retain their existing
 /// single-row coordinate behavior.
@@ -201,9 +233,17 @@ pub(crate) fn content_item_click_col(app: &App, index: usize, item_area: Rect, m
     let available_width = (item_area.width as usize).saturating_sub(1);
     let cursor_indicator = if app.document.content_cursor == index { "▶ " } else { "  " };
     match app.document.content_items.get(index)? {
-        ContentItem::TextLine { range, .. } => {
+        ContentItem::TextLine { range, callout, .. } => {
             let raw_line = app.document_slice(*range);
             let line = normalize_whitespace(raw_line);
+            if callout.is_some() || line.starts_with('>') {
+                if let Some(col) = quote_click_col(app, index, &line, *callout, item_area, (mouse_x, mouse_y)) {
+                    return Some(col);
+                }
+                if crate::core::markdown::quote_line(&line).is_some() {
+                    return None;
+                }
+            }
             let math_states = inline_math_states_for_click(app, index, &line);
             let mut spans = if let Some((indent, text)) = unordered_list_parts(&line) {
                 let mut spans = vec![Span::styled(cursor_indicator, Style::default())];
@@ -211,10 +251,6 @@ pub(crate) fn content_item_click_col(app: &App, index: usize, item_area: Rect, m
                     spans.push(Span::styled(indent.to_string(), Style::default()));
                 }
                 spans.push(Span::styled("• ", Style::default()));
-                spans.extend(parse_inline_formatting_with_math::<fn(&str) -> bool>(text, &app.state.theme, None, None, &math_states));
-                spans
-            } else if let Some(text) = line.strip_prefix("> ") {
-                let mut spans = vec![Span::styled(cursor_indicator, Style::default()), Span::styled("┃ ", Style::default())];
                 spans.extend(parse_inline_formatting_with_math::<fn(&str) -> bool>(text, &app.state.theme, None, None, &math_states));
                 spans
             } else {
@@ -317,6 +353,15 @@ pub(super) fn wrap_line_for_cursor<'a>(first_line_spans: Vec<Span<'a>>, availabl
             content_spans.push(span);
         }
     }
+    let continuation = vec![Span::styled(" ".repeat(prefix_width), Style::default())];
+    wrap_with_prefix(prefix_spans, continuation, content_spans, available_width)
+}
+
+/// Word-wrap `content_spans` to `available_width` columns. The first row starts with `prefix_spans`, every
+/// continuation row with `continuation` (which must be as wide as the prefix, so the text stays aligned).
+pub(super) fn wrap_with_prefix<'a>(prefix_spans: Vec<Span<'a>>, continuation: Vec<Span<'a>>, content_spans: Vec<Span<'a>>, available_width: usize) -> Vec<Line<'a>> {
+    let prefix_width: usize = prefix_spans.iter().map(|span| display_width(&span.content)).sum();
+
     let content_width: usize = content_spans.iter().map(|s| display_width(&s.content)).sum();
     let first_line_available = available_width.saturating_sub(prefix_width);
     if content_width <= first_line_available {
@@ -355,7 +400,6 @@ pub(super) fn wrap_line_for_cursor<'a>(first_line_spans: Vec<Span<'a>>, availabl
             styled_words.push(StyledWord { text: word.to_string(), style: span_style, width: display_width(word) });
         }
     }
-    let continuation_indent = " ".repeat(prefix_width);
     let continuation_available = available_width.saturating_sub(prefix_width);
     let mut lines: Vec<Line<'a>> = Vec::new();
     let mut current_line_spans: Vec<Span<'a>> = Vec::new();
@@ -383,7 +427,7 @@ pub(super) fn wrap_line_for_cursor<'a>(first_line_spans: Vec<Span<'a>>, availabl
                         lines.push(Line::from(line_spans));
                         is_first_line = false;
                     } else {
-                        let mut line_spans = vec![Span::styled(continuation_indent.clone(), Style::default())];
+                        let mut line_spans = continuation.clone();
                         line_spans.append(&mut current_line_spans);
                         lines.push(Line::from(line_spans));
                     }
@@ -416,7 +460,7 @@ pub(super) fn wrap_line_for_cursor<'a>(first_line_spans: Vec<Span<'a>>, availabl
                         lines.push(Line::from(line_spans));
                         is_first_line = false;
                     } else {
-                        let mut line_spans = vec![Span::styled(continuation_indent.clone(), Style::default())];
+                        let mut line_spans = continuation.clone();
                         line_spans.append(&mut current_line_spans);
                         lines.push(Line::from(line_spans));
                     }
@@ -438,7 +482,7 @@ pub(super) fn wrap_line_for_cursor<'a>(first_line_spans: Vec<Span<'a>>, availabl
                     lines.push(Line::from(line_spans));
                     is_first_line = false;
                 } else {
-                    let mut line_spans = vec![Span::styled(continuation_indent.clone(), Style::default())];
+                    let mut line_spans = continuation.clone();
                     line_spans.append(&mut current_line_spans);
                     lines.push(Line::from(line_spans));
                 }
@@ -461,7 +505,7 @@ pub(super) fn wrap_line_for_cursor<'a>(first_line_spans: Vec<Span<'a>>, availabl
             line_spans.extend(current_line_spans);
             lines.push(Line::from(line_spans));
         } else {
-            let mut line_spans = vec![Span::styled(continuation_indent, Style::default())];
+            let mut line_spans = continuation.clone();
             line_spans.extend(current_line_spans);
             lines.push(Line::from(line_spans));
         }

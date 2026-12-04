@@ -44,9 +44,10 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     let document_link_ranges = &app.document.document_link_ranges;
     let mut scratch = std::mem::take(&mut app.document.content_render_scratch);
     let big_headings = app.state.big_text_supported && app.state.config.general.big_headings;
-    let metrics = ItemMetrics { theme, width: inner_area.width, max_item_height, image_height: standalone_image_height, inline_image_height, document, tables: document_tables, link_ranges: document_link_ranges, big_headings };
-    if scratch.height_generation != app.document.document_generation || scratch.height_width != available_width || scratch.height_big != big_headings || scratch.item_text_heights.len() != app.document.content_items.len() {
-        let reusable: std::collections::HashMap<u64, u16> = if scratch.height_width == available_width && scratch.height_big == big_headings { scratch.item_height_keys.iter().zip(&scratch.item_text_heights).filter_map(|(key, height)| key.map(|key| (key, *height))).collect() } else { std::collections::HashMap::new() };
+    let quote_indent = app.state.config.content.effective_blockquote_indent();
+    let metrics = ItemMetrics { theme, width: inner_area.width, max_item_height, image_height: standalone_image_height, inline_image_height, document, tables: document_tables, link_ranges: document_link_ranges, big_headings, quote_indent };
+    if scratch.height_generation != app.document.document_generation || scratch.height_width != available_width || scratch.height_big != big_headings || scratch.height_quote_indent != quote_indent || scratch.item_text_heights.len() != app.document.content_items.len() {
+        let reusable: std::collections::HashMap<u64, u16> = if scratch.height_width == available_width && scratch.height_big == big_headings && scratch.height_quote_indent == quote_indent { scratch.item_height_keys.iter().zip(&scratch.item_text_heights).filter_map(|(key, height)| key.map(|key| (key, *height))).collect() } else { std::collections::HashMap::new() };
         scratch.item_height_keys.clear();
         scratch.item_height_keys.extend(app.document.content_items.iter().map(|item| item_height_key(document, item)));
         scratch.item_text_heights.clear();
@@ -54,6 +55,7 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
         scratch.height_generation = app.document.document_generation;
         scratch.height_width = available_width;
         scratch.height_big = big_headings;
+        scratch.height_quote_indent = quote_indent;
     }
     let item_text_heights = &scratch.item_text_heights;
     let details_states = &app.document.details_open_states;
@@ -233,7 +235,7 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
                 let wiki_validator = |target: &str| app.wiki_link_exists(target);
                 let fold_state = if app.is_heading_at(item_idx) { Some(app.is_heading_folded(item_idx)) } else { None };
                 let big = if big_headings && inline_math[item_idx].is_empty() && app.inline_image_count_at(item_idx) == 0 { BigMode::On { skipped: if offscreen { clip } else { 0 }, item_rows: full_heights[chunk_idx] } } else { BigMode::Off };
-                let context = RenderContext::new(&app.state.theme, item_rect, is_cursor_line, selected_link, has_link).with_big(big);
+                let context = RenderContext::new(&app.state.theme, item_rect, is_cursor_line, selected_link, has_link).with_big(big).with_quote_indent(quote_indent);
                 let placements = render_content_line(f, line, context, Some(wiki_validator), fold_state, &inline_math[item_idx], *callout);
                 render_inline_math(f, app, item_idx, &inline_math[item_idx], &placements, viewport);
                 if !skip_images && app.inline_image_count_at(item_idx) > 0 {
@@ -242,7 +244,7 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
                 }
             }
             ContentItem::Callout { range, .. } => {
-                let context = RenderContext::new(&app.state.theme, item_rect, is_cursor_line, 0, false);
+                let context = RenderContext::new(&app.state.theme, item_rect, is_cursor_line, 0, false).with_quote_indent(quote_indent);
                 render_callout_header(f, app.document_slice(*range), app.is_callout_folded(item_idx), context);
             }
             ContentItem::MathBlock { range, marker, indent, .. } => {
