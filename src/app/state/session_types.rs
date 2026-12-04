@@ -99,6 +99,7 @@ pub enum DialogState {
     ThemeSelector,
     EditorModeSelector,
     DiagramViewer,
+    Properties,
 }
 
 /// State for the theme selector modal (opened with Ctrl+T). Live-previews the
@@ -114,6 +115,8 @@ pub struct ThemePicker {
     pub original_theme_name: String,
     pub original_style: StyleMode,
     pub syntax_themes: std::collections::BTreeMap<String, String>,
+    /// Screen rect of each visible theme row `(index, rect)`, set by the renderer.
+    pub row_rects: Vec<(usize, ratatui::layout::Rect)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

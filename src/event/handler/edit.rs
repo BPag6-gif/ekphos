@@ -17,36 +17,12 @@ pub(super) fn handle_edit_mode(app: &mut App, key: crossterm::event::KeyEvent) {
         app.state.dialog = DialogState::Help;
         return;
     }
-    if app.state.config.editor.mode == EditingMode::Helix && !matches!(app.editor.context_menu_state, ContextMenuState::Open { .. }) {
+    if app.state.config.editor.mode == EditingMode::Helix {
         handle_helix_mode(app, key);
         return;
     }
     if handle_wiki_autocomplete(app, key) {
         app.request_highlight_update();
-        return;
-    }
-    if let ContextMenuState::Open { x, y, selected_index } = app.editor.context_menu_state {
-        let items = ContextMenuItem::all();
-        match key.code {
-            KeyCode::Esc => {
-                app.editor.context_menu_state = ContextMenuState::None;
-            }
-            KeyCode::Enter => {
-                if let Some(&action) = items.get(selected_index) {
-                    execute_context_menu_action(app, action);
-                }
-                app.editor.context_menu_state = ContextMenuState::None;
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                let new_index = (selected_index + 1) % items.len();
-                app.editor.context_menu_state = ContextMenuState::Open { x, y, selected_index: new_index };
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                let new_index = if selected_index == 0 { items.len() - 1 } else { selected_index - 1 };
-                app.editor.context_menu_state = ContextMenuState::Open { x, y, selected_index: new_index };
-            }
-            _ => {}
-        }
         return;
     }
     if let Some(delete_type) = app.editor.pending_delete {

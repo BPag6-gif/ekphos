@@ -43,12 +43,12 @@ impl Drop for TerminalCleanupGuard {
         #[cfg(unix)]
         {
             if let Ok(mut terminal) = fs::OpenOptions::new().write(true).open("/dev/tty") {
-                let _ = execute!(terminal, SetCursorStyle::DefaultUserShape, Show, LeaveAlternateScreen, DisableMouseCapture, DisableBracketedPaste, DisableFocusChange);
+                let _ = execute!(terminal, SetCursorStyle::DefaultUserShape, Show, ekphos::pointer::SetPointerShape(ekphos::pointer::PointerShape::Default), LeaveAlternateScreen, DisableMouseCapture, DisableBracketedPaste, DisableFocusChange);
                 return;
             }
         }
         let mut stderr = io::stderr();
-        let _ = execute!(stderr, SetCursorStyle::DefaultUserShape, Show, LeaveAlternateScreen, DisableMouseCapture, DisableBracketedPaste, DisableFocusChange);
+        let _ = execute!(stderr, SetCursorStyle::DefaultUserShape, Show, ekphos::pointer::SetPointerShape(ekphos::pointer::PointerShape::Default), LeaveAlternateScreen, DisableMouseCapture, DisableBracketedPaste, DisableFocusChange);
     }
 }
 
@@ -321,7 +321,7 @@ fn main() -> io::Result<()> {
     let result = run_app(&mut terminal, &mut app);
     app.save_last_opened_note_to_cache();
     disable_raw_mode()?;
-    execute!(terminal.backend_mut(), SetCursorStyle::DefaultUserShape, LeaveAlternateScreen, DisableMouseCapture, DisableBracketedPaste, DisableFocusChange)?;
+    execute!(terminal.backend_mut(), SetCursorStyle::DefaultUserShape, ekphos::pointer::SetPointerShape(ekphos::pointer::PointerShape::Default), LeaveAlternateScreen, DisableMouseCapture, DisableBracketedPaste, DisableFocusChange)?;
     terminal.show_cursor()?;
     cleanup.disarm();
     if let Err(err) = result {

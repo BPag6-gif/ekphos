@@ -1983,11 +1983,11 @@ mod tests {
     #[test]
     fn context_menu_takes_keyboard_input_before_helix() {
         let mut fixture = HelixApp::new();
-        fixture.app.editor.context_menu_state = ContextMenuState::Open { x: 0, y: 0, selected_index: 0 };
-        handle_edit_mode(&mut fixture.app, key(KeyCode::Char('d'), KeyModifiers::NONE));
+        assert!(fixture.app.open_context_menu((0, 0), crate::app::ContextTarget::Editor { has_selection: false, can_paste: false, link: None }));
+        handle_key_event(&mut fixture.app, key(KeyCode::Char('d'), KeyModifiers::NONE)).unwrap();
         assert_eq!(fixture.text(), "hello world");
-        handle_edit_mode(&mut fixture.app, key(KeyCode::Esc, KeyModifiers::NONE));
-        assert_eq!(fixture.app.editor.context_menu_state, ContextMenuState::None);
+        handle_key_event(&mut fixture.app, key(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert!(fixture.app.state.context_menu.is_none());
     }
 
     #[test]

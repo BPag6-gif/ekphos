@@ -1,41 +1,5 @@
 use super::*;
 
-/// Context menu state for right-click actions
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum ContextMenuState {
-    #[default]
-    None,
-    Open {
-        x: u16,
-        y: u16,
-        selected_index: usize,
-    },
-}
-
-/// Context menu items
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ContextMenuItem {
-    Copy,
-    Cut,
-    Paste,
-    SelectAll,
-}
-
-impl ContextMenuItem {
-    pub fn all() -> &'static [ContextMenuItem] {
-        &[ContextMenuItem::Copy, ContextMenuItem::Cut, ContextMenuItem::Paste, ContextMenuItem::SelectAll]
-    }
-
-    pub fn label(&self) -> &'static str {
-        match self {
-            ContextMenuItem::Copy => "Copy",
-            ContextMenuItem::Cut => "Cut",
-            ContextMenuItem::Paste => "Paste",
-            ContextMenuItem::SelectAll => "Select All",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum WikiAutocompleteMode {
     #[default]
@@ -195,7 +159,7 @@ pub struct WikiSuggestion {
     pub folder_hint: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WikiLinkInfo {
     pub target: String,               // The file path (without heading)
     pub heading: Option<String>,      // Optional #heading part

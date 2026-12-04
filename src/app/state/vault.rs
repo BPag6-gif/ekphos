@@ -33,7 +33,7 @@ impl App {
         Ok(())
     }
 
-    fn confined_child_path(&self, parent: &std::path::Path, name: &str, extension: Option<&str>) -> Result<PathBuf, String> {
+    pub(super) fn confined_child_path(&self, parent: &std::path::Path, name: &str, extension: Option<&str>) -> Result<PathBuf, String> {
         if !Self::valid_entry_name(name) {
             return Err("Names cannot contain path separators, traversal, or line breaks".to_string());
         }
@@ -815,11 +815,15 @@ impl App {
         }
     }
     pub fn paste_cut_item(&mut self) -> Result<(), String> {
+        let dest_folder = self.get_paste_destination_folder();
+        self.paste_cut_item_into(dest_folder)
+    }
+    /// Move the cut item into `dest_folder`.
+    pub fn paste_cut_item_into(&mut self, dest_folder: PathBuf) -> Result<(), String> {
         let cut_item = match self.vault.cut_buffer.clone() {
             Some(item) => item,
             None => return Err("Nothing to paste".to_string()),
         };
-        let dest_folder = self.get_paste_destination_folder();
         let result = match cut_item {
             CutItem::Note { source_path, title } => self.move_note(&source_path, &dest_folder, &title),
             CutItem::Folder { source_path, name } => self.move_folder(&source_path, &dest_folder, &name),

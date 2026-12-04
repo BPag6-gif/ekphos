@@ -1,37 +1,22 @@
 use super::*;
+use crate::ui::regions::{content_hit_at, ContentHit, Target};
 
 pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEvent) {
     app.state.keymap.reset_pending();
+    if app.state.regions.is_empty() {
+        // A mouse event before the first frame (or right after a state reset): register from the recorded geometry.
+        ui::regions::build(app, app.state.screen_area);
+    }
     if app.state.dialog == DialogState::EditorModeSelector {
         return;
     }
     let mouse_x = mouse.column;
     let mouse_y = mouse.row;
-    if app.state.footer.settings_menu.is_some() && handle_footer_mouse(app, mouse) {
+    if app.state.context_menu.is_some() && handle_context_menu_mouse(app, mouse) {
         return;
     }
-    if let ContextMenuState::Open { x, y, selected_index: _ } = app.editor.context_menu_state {
-        match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => {
-                if let Some(action) = get_context_menu_click(mouse_x, mouse_y, x, y) {
-                    execute_context_menu_action(app, action);
-                }
-                app.editor.context_menu_state = ContextMenuState::None;
-                return;
-            }
-            MouseEventKind::Moved => {
-                if let Some(new_idx) = get_context_menu_hover_index(mouse_x, mouse_y, x, y) {
-                    app.editor.context_menu_state = ContextMenuState::Open { x, y, selected_index: new_idx };
-                }
-                return;
-            }
-            _ => {
-                if matches!(mouse.kind, MouseEventKind::Down(_)) {
-                    app.editor.context_menu_state = ContextMenuState::None;
-                }
-                return;
-            }
-        }
+    if app.state.footer.settings_menu.is_some() && handle_footer_mouse(app, mouse) {
+        return;
     }
     if !matches!(app.search.search_picker, SearchPickerState::Closed) {
         if app.is_inside_search_picker(mouse_x, mouse_y) {
@@ -86,6 +71,16 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
         }
         return;
     }
+    if app.state.dialog == DialogState::Properties {
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left) && app.state.regions.hit(mouse_x, mouse_y) == Some(&Target::PropertiesClose) {
+            app.close_properties();
+        }
+        return;
+    }
+    if app.state.dialog == DialogState::ThemeSelector {
+        handle_theme_picker_mouse(app, mouse);
+        return;
+    }
     if app.state.dialog == DialogState::GraphView {
         handle_graph_view_mouse(app, mouse);
         return;
@@ -121,7 +116,7 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                 if in_content_area {
                     let hovered_inline_image = app.state.inline_image_rects.iter().find(|image| mouse_x >= image.rect.x && mouse_x < image.rect.x + image.rect.width && mouse_y >= image.rect.y && mouse_y < image.rect.y + image.rect.height);
                     app.state.mouse_hover_inline_image = hovered_inline_image.map(|image| (image.item_index, image.selection_index));
-                    let hovered_item = content_item_at(app, mouse_y).map(|(idx, _, _)| idx);
+                    let hovered_item = crate::ui::regions::content_item_at(app, mouse_y).map(|(idx, _, _)| idx);
                     if let Some(idx) = hovered_item {
                         if app.state.mouse_hover_inline_image.is_some() || app.item_has_link_at(idx) || app.item_is_image_at(idx).is_some() || app.item_is_diagram_at(idx) {
                             app.state.mouse_hover_item = Some(idx);
@@ -147,66 +142,32 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                 } else if in_content_area {
                     app.state.focus = Focus::Content;
                 }
-                if in_sidebar_area {
-                    let list_top = crate::ui::sidebar::sidebar_list_top(app.state.sidebar_area);
-                    let pointer = ratatui::layout::Position::new(mouse_x, mouse_y);
-                    if let Some(action) = app.state.sidebar_action_rects.iter().find(|(rect, _)| rect.contains(pointer)).map(|(_, action)| *action) {
+                match app.state.regions.hit(mouse_x, mouse_y).cloned() {
+                    Some(Target::SidebarAction(action)) => {
                         app.vault.selected_sidebar_index = app.vault.sidebar_items.len() + crate::app::SidebarAction::ALL.iter().position(|a| *a == action).unwrap_or(0);
                         app.state.focus = Focus::Sidebar;
                         app.run_sidebar_action(action);
-                    } else if mouse_y >= list_top && app.vault.sidebar_scroll + ((mouse_y - list_top) as usize) < app.vault.sidebar_items.len() {
-                        let clicked_index = app.vault.sidebar_scroll + (mouse_y - list_top) as usize;
-                        app.vault.selected_sidebar_index = clicked_index;
+                    }
+                    Some(Target::SidebarItem(index)) => {
+                        app.vault.selected_sidebar_index = index;
                         app.state.focus = Focus::Sidebar;
                         execute_app_command(app, AppCommand::Activate);
                     }
-                } else if in_outline_area {
-                    let inner_y = mouse_y.saturating_sub(app.state.outline_area.y + 1); // +1 for top border
-                    let clicked_index = app.document.outline_state.offset() + inner_y as usize;
-                    if clicked_index < app.document.outline.len() {
-                        app.document.outline_state.select(Some(clicked_index));
+                    Some(Target::OutlineItem(index)) => {
+                        app.document.outline_state.select(Some(index));
                         app.state.focus = Focus::Outline;
                         execute_app_command(app, AppCommand::Activate);
                     }
-                } else if in_content_area {
-                    let clicked_inline_image = app.state.inline_image_rects.iter().find(|image| mouse_x >= image.rect.x && mouse_x < image.rect.x + image.rect.width && mouse_y >= image.rect.y && mouse_y < image.rect.y + image.rect.height).cloned();
-                    if let Some(image) = clicked_inline_image {
-                        app.state.focus = Focus::Content;
-                        app.document.content_cursor = image.item_index;
-                        app.document.selected_link_index = image.selection_index;
-                        open_selected_content_target(app);
-                        return;
-                    }
-                    if let Some((idx, item_rect, clip)) = content_item_at(app, mouse_y) {
-                        if app.is_content_item_visible(idx) {
-                            app.document.content_cursor = idx;
-                            app.document.selected_link_index = 0;
-                        }
-                        let clicked_rendered_col = crate::ui::content_item_click_col(app, idx, item_rect, mouse_x, mouse_y + clip);
-                        if mouse_y == item_rect.y && clip == 0 && app.is_click_on_task_checkbox(idx, mouse_x, app.state.content_area.x) {
-                            app.toggle_task_at(idx);
-                        } else if let Some(url) = clicked_rendered_col.and_then(|col| app.find_clicked_link_at_col(idx, col)) {
-                            app.open_link(&url);
-                        } else if let Some(wiki_link) = clicked_rendered_col.and_then(|col| app.find_clicked_wiki_link_at_col(idx, col)) {
-                            if wiki_link.is_valid {
-                                app.navigate_to_wiki_link_with_heading(&wiki_link.target, wiki_link.heading.as_deref());
-                            } else {
-                                app.editor.pending_wiki_target = Some(wiki_link.target);
-                                app.state.dialog = DialogState::CreateWikiNote;
-                            }
-                        } else if app.item_is_diagram_at(idx) {
-                            app.open_diagram_viewer(idx);
-                        } else if let Some(path) = app.item_is_image_at(idx) {
-                            app.open_path_or_url(path);
-                        } else if app.item_is_details_at(idx) {
-                            app.toggle_details_at(idx);
-                        } else if app.is_callout_foldable_at(idx) {
-                            app.toggle_callout_fold_at(idx);
-                        } else if app.is_heading_at(idx) {
-                            app.toggle_heading_fold_at(idx);
+                    Some(Target::InlineImage { .. } | Target::ContentItem(_)) => {
+                        if let Some(hit) = content_hit_at(app, mouse_x, mouse_y) {
+                            click_content_hit(app, hit);
                         }
                     }
+                    _ => {}
                 }
+            }
+            MouseEventKind::Down(MouseButton::Right) => {
+                open_context_menu_at_pointer(app, mouse_x, mouse_y);
             }
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
                 let down = matches!(mouse.kind, MouseEventKind::ScrollDown);
@@ -499,7 +460,7 @@ pub(super) fn handle_paste_event(app: &mut App, text: String) {
 }
 
 pub(super) fn paste_into_editor(app: &mut App, fallback: Option<String>) {
-    app.editor.context_menu_state = ContextMenuState::None;
+    app.state.context_menu = None;
     app.editor.wiki_autocomplete = WikiAutocompleteState::None;
     if app.state.config.editor.mode == EditingMode::Vim && matches!(app.editor.vim.mode, VimMode::Normal | VimMode::Visual | VimMode::VisualLine | VimMode::VisualBlock) {
         app.editor.cancel_selection();
@@ -570,11 +531,65 @@ fn wheel_scroll_side_panels(app: &mut App, column: u16, row: u16, down: bool) ->
     }
 }
 
-/// The content item under screen row `y`: `(item index, its visible rect, rows of it scrolled off above the rect)`.
-/// Only the first item can be clipped at the top.
-fn content_item_at(app: &App, y: u16) -> Option<(usize, ratatui::layout::Rect, u16)> {
-    let (position, &(index, rect)) = app.state.content_item_rects.iter().enumerate().find(|(_, (_, rect))| y >= rect.y && y < rect.y + rect.height)?;
-    Some((index, rect, if position == 0 { app.state.content_top_clip } else { 0 }))
+/// Act on a left click on `hit`: the thing under the pointer inside the rendered note.
+fn click_content_hit(app: &mut App, hit: ContentHit) {
+    app.state.focus = Focus::Content;
+    if let ContentHit::InlineImage { item, selection } = hit {
+        app.document.content_cursor = item;
+        app.document.selected_link_index = selection;
+        open_selected_content_target(app);
+        return;
+    }
+    let item = hit.item();
+    if app.is_content_item_visible(item) {
+        app.document.content_cursor = item;
+        app.document.selected_link_index = 0;
+    }
+    match hit {
+        ContentHit::Task { item } => app.toggle_task_at(item),
+        ContentHit::Link { url, .. } => app.open_link(&url),
+        ContentHit::Wiki { link, .. } => {
+            if link.is_valid {
+                app.navigate_to_wiki_link_with_heading(&link.target, link.heading.as_deref());
+            } else {
+                app.editor.pending_wiki_target = Some(link.target);
+                app.state.dialog = DialogState::CreateWikiNote;
+            }
+        }
+        ContentHit::Diagram { item } => {
+            app.open_diagram_viewer(item);
+        }
+        ContentHit::Image { path, .. } => app.open_path_or_url(&path),
+        ContentHit::Fold { item } => {
+            if app.item_is_details_at(item) {
+                app.toggle_details_at(item);
+            } else if app.is_callout_foldable_at(item) {
+                app.toggle_callout_fold_at(item);
+            } else if app.is_heading_at(item) {
+                app.toggle_heading_fold_at(item);
+            }
+        }
+        ContentHit::InlineImage { .. } | ContentHit::Prose { .. } => {}
+    }
+}
+
+/// The theme picker: a click highlights (and previews) a row, a click on the highlighted row applies it, the
+/// wheel steps through the list.
+fn handle_theme_picker_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) {
+    match mouse.kind {
+        MouseEventKind::Down(MouseButton::Left) => {
+            if let Some(Target::ThemeRow(index)) = app.state.regions.hit(mouse.column, mouse.row).cloned() {
+                if app.state.theme_picker.as_ref().is_some_and(|picker| picker.selected == index) {
+                    app.confirm_theme_selection();
+                } else {
+                    app.theme_selector_select(index);
+                }
+            }
+        }
+        MouseEventKind::ScrollUp => app.theme_selector_select_prev(),
+        MouseEventKind::ScrollDown => app.theme_selector_select_next(),
+        _ => {}
+    }
 }
 
 /// Wheel over the rendered note moves its viewport by `WHEEL_STEP` screen rows. The move is only recorded here
@@ -590,7 +605,7 @@ pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::Mou
     let mouse_y = mouse.row;
     match mouse.kind {
         MouseEventKind::Down(MouseButton::Left) => {
-            app.editor.context_menu_state = ContextMenuState::None;
+            app.state.context_menu = None;
             if let Some((row, col)) = app.screen_to_editor_coords(mouse_x, mouse_y) {
                 let line_count = app.editor.line_count();
                 let row = row.min(line_count.saturating_sub(1));
@@ -616,7 +631,7 @@ pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::Mou
             }
         }
         MouseEventKind::Down(MouseButton::Right) => {
-            app.editor.context_menu_state = ContextMenuState::Open { x: mouse_x, y: mouse_y, selected_index: 0 };
+            open_context_menu_at_pointer(app, mouse_x, mouse_y);
         }
         MouseEventKind::Up(MouseButton::Left) => {
             app.editor.mouse_button_held = false;
@@ -706,82 +721,6 @@ pub(super) fn perform_auto_scroll(app: &mut App, direction: i8) {
 /// Move editor cursor to specific row/col position
 pub(super) fn move_editor_cursor_to(app: &mut App, target_row: usize, target_col: usize) {
     app.editor.set_cursor_no_scroll(target_row, target_col);
-}
-
-const MENU_WIDTH: u16 = 14;
-
-pub(super) fn get_context_menu_click(mouse_x: u16, mouse_y: u16, menu_x: u16, menu_y: u16) -> Option<ContextMenuItem> {
-    let items = ContextMenuItem::all();
-    let menu_height = items.len() as u16 + 2; // +2 for borders
-    if mouse_x >= menu_x && mouse_x < menu_x + MENU_WIDTH && mouse_y >= menu_y && mouse_y < menu_y + menu_height {
-        let relative_y = mouse_y.saturating_sub(menu_y).saturating_sub(1); // -1 for top border
-        let index = relative_y as usize;
-        if index < items.len() {
-            return Some(items[index]);
-        }
-    }
-    None
-}
-
-pub(super) fn get_context_menu_hover_index(mouse_x: u16, mouse_y: u16, menu_x: u16, menu_y: u16) -> Option<usize> {
-    let items = ContextMenuItem::all();
-    let menu_height = items.len() as u16 + 2;
-    if mouse_x >= menu_x && mouse_x < menu_x + MENU_WIDTH && mouse_y > menu_y && mouse_y < menu_y + menu_height - 1 {
-        let index = (mouse_y - menu_y - 1) as usize;
-        if index < items.len() {
-            return Some(index);
-        }
-    }
-    None
-}
-
-pub(super) fn execute_context_menu_action(app: &mut App, action: ContextMenuItem) {
-    if app.state.config.editor.mode == EditingMode::Helix {
-        match action {
-            ContextMenuItem::Copy => {
-                app.editor.helix.selected_register = Some('+');
-                yank(app);
-            }
-            ContextMenuItem::Cut => {
-                app.editor.helix.selected_register = Some('+');
-                yank(app);
-                app.editor.helix_replace(&[String::new()], crate::editor::HelixRangeMode::Selection);
-            }
-            ContextMenuItem::Paste => paste_into_editor(app, None),
-            ContextMenuItem::SelectAll => helix_select_all(app),
-        }
-        app.editor.context_menu_state = ContextMenuState::None;
-        app.update_editor_block();
-        return;
-    }
-    match action {
-        ContextMenuItem::Copy => {
-            app.editor.copy();
-            app.editor.cancel_selection();
-            if app.state.config.editor.mode == EditingMode::Vim {
-                app.editor.vim.mode = VimMode::Normal;
-                update_cursor_style(app);
-            }
-        }
-        ContextMenuItem::Cut => {
-            app.editor.cut();
-            if app.state.config.editor.mode == EditingMode::Vim {
-                app.editor.vim.mode = VimMode::Normal;
-                update_cursor_style(app);
-            }
-        }
-        ContextMenuItem::Paste => {
-            paste_into_editor(app, None);
-        }
-        ContextMenuItem::SelectAll => {
-            app.editor.select_all();
-            if app.state.config.editor.mode == EditingMode::Vim {
-                app.editor.vim.mode = VimMode::Visual;
-                update_cursor_style(app);
-            }
-        }
-    }
-    app.update_editor_block();
 }
 
 fn handle_task_view_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) {
