@@ -101,6 +101,9 @@ pub struct EditorConfig {
     pub line_numbers: LineNumberMode,
     #[serde(default = "default_scrolloff")]
     pub scrolloff: u8,
+    /// Live (WYSIWYG) editor: render markdown while editing, raw source only around the cursor.
+    #[serde(default)]
+    pub live_editor: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -189,7 +192,7 @@ fn default_scrolloff() -> u8 {
 }
 impl Default for EditorConfig {
     fn default() -> Self {
-        Self { mode: EditingMode::Standard, line_wrap: default_line_wrap(), tab_width: default_tab_width(), left_padding: default_left_padding(), right_padding: default_right_padding(), line_numbers: LineNumberMode::default(), scrolloff: default_scrolloff() }
+        Self { mode: EditingMode::Standard, line_wrap: default_line_wrap(), tab_width: default_tab_width(), left_padding: default_left_padding(), right_padding: default_right_padding(), line_numbers: LineNumberMode::default(), scrolloff: default_scrolloff(), live_editor: false }
     }
 }
 
