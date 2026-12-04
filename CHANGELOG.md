@@ -4,6 +4,9 @@ Notable Ekphos changes are summarized here. The in-app “What’s new” dialog
 
 ## [Unreleased]
 
+- The mouse pointer becomes a hand over anything clickable (sidebar rows and create icons, footer buttons, outline rows, links, task checkboxes, headings, picker rows, menu items) and an I-beam over text, using the kitty pointer-shapes protocol (kitty, Ghostty, foot). Set `EKPHOS_POINTER_SHAPES=0` or `1` to force it off or on.
+- Right-click context menus everywhere. The items depend on what is under the pointer: notes and folders offer Rename, Duplicate, Move, Copy path, Reveal, Properties and Delete; links, images, diagrams, tasks, headings, outline rows and the editor each offer only what can run there. The menu key or `Shift+F10` opens the menu of the focused item.
+
 ## [0.60.20] - 2026-10-06
 
 ### Summary

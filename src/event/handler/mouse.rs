@@ -3,10 +3,10 @@ use crate::ui::regions::{content_hit_at, ContentHit, Target};
 
 pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEvent) {
     app.state.keymap.reset_pending();
-    if app.state.regions.is_empty() {
-        // A mouse event before the first frame (or right after a state reset): register from the recorded geometry.
-        ui::regions::build(app, app.state.screen_area);
-    }
+    // Hit-testing reads the regions registered for the last frame; refresh them from the current state first, so
+    // events that arrive in one batch (before the next frame) see dialogs and menus opened or closed by the
+    // events before them, and so a mouse event before the first frame still finds its targets.
+    ui::regions::build(app, app.state.screen_area);
     if app.state.dialog == DialogState::EditorModeSelector {
         return;
     }
