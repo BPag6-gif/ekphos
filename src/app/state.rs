@@ -263,6 +263,7 @@ impl AppBuilder {
                 outline_area: Rect::default(),
                 mouse_hover_item: None,
                 content_item_rects: Vec::new(),
+                content_top_clip: 0,
                 inline_image_rects: Vec::new(),
                 mouse_hover_inline_image: None,
                 syntax_service: SyntaxService::new(syntax_theme),

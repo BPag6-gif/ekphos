@@ -210,137 +210,190 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             ContentItem::TagBadges => 2u16, // 1 line padding + 1 line for tags
         }
     };
+    let item_count = app.document.content_items.len();
+    let view_h = inner_area.height as usize;
+    let any_fold = app.document.callout_fold_states.values().any(|folded| *folded) || app.document.heading_fold_states.values().any(|folded| *folded);
+    let shown: Option<Vec<bool>> = any_fold.then(|| (0..item_count).map(|i| app.is_content_item_visible(i)).collect());
+    let is_shown = |i: usize| shown.as_ref().map_or(true, |shown| shown[i]);
+    // Height of an item in screen rows; folded-away items take none.
+    let item_h = |i: usize| -> usize {
+        if is_shown(i) {
+            get_item_height(i, &app.document.content_items[i]) as usize
+        } else {
+            0
+        }
+    };
+    let mut top_clip = 0u16;
     let scroll_offset = if app.editor.floating_cursor_mode || app.document.content_viewport_pinned {
-        let mut base_offset = if app.document.content_scroll_offset > 0 { app.document.content_scroll_offset.saturating_sub(1) } else { 0 };
-        if app.document.content_wheel_pending {
-            // Never scroll past the point where the last page is fully shown.
-            let mut last_page_start = app.document.content_items.len();
-            let mut tail_height = 0u16;
-            for i in (0..app.document.content_items.len()).rev() {
-                if !app.is_content_item_visible(i) {
-                    continue;
-                }
-                let item_height = get_item_height(i, &app.document.content_items[i]);
-                if tail_height + item_height > inner_area.height {
+        // The viewport top is (item `base`, `rows` rows of it clipped off); normalise so rows < height(base).
+        let settle = |base: &mut usize, rows: &mut usize| {
+            while *base + 1 < item_count {
+                let h = item_h(*base);
+                if *rows < h {
                     break;
                 }
-                tail_height += item_height;
-                last_page_start = i;
+                *rows -= h;
+                *base += 1;
             }
-            base_offset = base_offset.min(last_page_start.min(app.document.content_items.len().saturating_sub(1)));
-            app.document.content_scroll_offset = base_offset + 1;
+            *rows = (*rows).min(item_h(*base).saturating_sub(1));
+        };
+        let mut base = app.document.content_scroll_offset.saturating_sub(1).min(item_count - 1);
+        let mut rows = if app.document.content_scroll_rows.0 == app.document.content_scroll_offset { app.document.content_scroll_rows.1 as usize } else { 0 };
+        settle(&mut base, &mut rows);
+        let wheel = app.document.content_wheel_pending;
+        if wheel {
+            let delta = std::mem::take(&mut app.document.content_wheel_delta);
+            if delta > 0 {
+                rows += delta as usize;
+                settle(&mut base, &mut rows);
+            } else if delta < 0 {
+                let mut up = delta.unsigned_abs() as usize;
+                loop {
+                    if rows >= up {
+                        rows -= up;
+                        break;
+                    }
+                    up -= rows;
+                    if base == 0 {
+                        rows = 0;
+                        break;
+                    }
+                    base -= 1;
+                    rows = item_h(base);
+                }
+                settle(&mut base, &mut rows);
+            }
+            // Never scroll past the last row of the document: the last page starts here.
+            let mut last_page = (0usize, 0usize);
+            let mut tail = 0usize;
+            for i in (0..item_count).rev() {
+                let h = item_h(i);
+                if h == 0 {
+                    continue;
+                }
+                if tail + h >= view_h {
+                    last_page = (i, tail + h - view_h);
+                    break;
+                }
+                tail += h;
+                last_page = (i, 0);
+            }
+            if (base, rows) > last_page {
+                (base, rows) = last_page;
+            }
         }
-        let mut height_from_offset = 0u16;
-        let mut last_visible_idx = base_offset;
-        for (i, item) in app.document.content_items.iter().enumerate().skip(base_offset) {
-            if !app.is_content_item_visible(i) {
-                continue;
+        // Items fully inside the viewport: `first_full..=last_full` (a clipped top item is not one of them).
+        let first_full = if rows > 0 { (base + 1..item_count).find(|&i| is_shown(i)) } else { (base..item_count).find(|&i| is_shown(i)) };
+        let last_full = {
+            let avail = if rows > 0 { view_h.saturating_sub(item_h(base) - rows) } else { view_h };
+            let mut used = 0usize;
+            let mut last = first_full.unwrap_or(base);
+            for i in first_full.unwrap_or(item_count)..item_count {
+                if !is_shown(i) {
+                    continue;
+                }
+                let h = item_h(i);
+                if used + h > avail {
+                    break;
+                }
+                used += h;
+                last = i;
             }
-            let item_height = get_item_height(i, item);
-            if height_from_offset + item_height > inner_area.height {
-                break;
-            }
-            height_from_offset += item_height;
-            last_visible_idx = i;
-        }
-        if app.document.content_wheel_pending {
+            last
+        };
+        if wheel {
             // The wheel moved the viewport: keep it, and bring the cursor inside it instead.
             app.document.content_wheel_pending = false;
-            let first_visible = (base_offset..=last_visible_idx).find(|&i| app.is_content_item_visible(i)).unwrap_or(base_offset);
+            let first_visible = first_full.unwrap_or(base);
             if cursor < first_visible {
                 cursor = first_visible;
-            } else if cursor > last_visible_idx {
-                cursor = last_visible_idx;
+            } else if cursor > last_full {
+                cursor = last_full;
             }
             app.document.content_cursor = cursor;
-            base_offset
-        } else if cursor < base_offset {
-            app.document.content_scroll_offset = cursor + 1;
-            cursor
-        } else if cursor > last_visible_idx {
-            let mut cumulative_height = 0u16;
-            for (i, item) in app.document.content_items.iter().enumerate() {
-                if !app.is_content_item_visible(i) {
-                    continue;
-                }
-                if i <= cursor {
-                    cumulative_height += get_item_height(i, item);
-                }
-                if i == cursor {
+        } else if cursor < base || (cursor == base && rows > 0 && app.document.content_cursor_anchor != Some(cursor)) {
+            base = cursor;
+            rows = 0;
+        } else if cursor > last_full {
+            // Scroll the minimum that shows the cursor item in full, aligned to an item boundary.
+            let mut used = 0usize;
+            let mut new_base = cursor;
+            for i in (0..=cursor).rev() {
+                let h = item_h(i);
+                if used + h > view_h {
                     break;
                 }
+                used += h;
+                new_base = i;
             }
-            let mut new_offset = 0;
-            let mut height_so_far = 0u16;
-            for (i, item) in app.document.content_items.iter().enumerate() {
-                if !app.is_content_item_visible(i) {
-                    continue;
-                }
-                if i > cursor {
-                    break;
-                }
-                height_so_far += get_item_height(i, item);
-                if cumulative_height - height_so_far <= inner_area.height {
-                    new_offset = i + 1;
-                    break;
-                }
-            }
-            app.document.content_scroll_offset = new_offset + 1;
-            new_offset
-        } else {
-            base_offset
+            base = new_base;
+            rows = 0;
         }
+        app.document.content_scroll_offset = base + 1;
+        top_clip = rows as u16;
+        base
     } else {
-        let mut first_page_height = 0u16;
+        let mut first_page_height = 0usize;
         let mut first_page_last_idx = 0;
-        for (i, item) in app.document.content_items.iter().enumerate() {
-            if !app.is_content_item_visible(i) {
+        for i in 0..item_count {
+            if !is_shown(i) {
                 continue;
             }
-            let item_height = get_item_height(i, item);
-            if first_page_height + item_height > inner_area.height {
+            let h = item_h(i);
+            if first_page_height + h > view_h {
                 break;
             }
-            first_page_height += item_height;
+            first_page_height += h;
             first_page_last_idx = i;
         }
         if cursor <= first_page_last_idx {
             app.document.content_scroll_offset = 1;
             0
         } else {
-            let mut height_from_cursor = 0u16;
+            let mut height_from_cursor = 0usize;
             let mut first_visible_idx = cursor;
             for i in (0..=cursor).rev() {
-                if !app.is_content_item_visible(i) {
+                if !is_shown(i) {
                     continue;
                 }
-                let item_height = get_item_height(i, &app.document.content_items[i]);
-                if height_from_cursor + item_height > inner_area.height {
+                let h = item_h(i);
+                if height_from_cursor + h > view_h {
                     break;
                 }
-                height_from_cursor += item_height;
+                height_from_cursor += h;
                 first_visible_idx = i;
             }
             app.document.content_scroll_offset = first_visible_idx + 1;
             first_visible_idx
         }
     };
+    app.document.content_scroll_rows = (app.document.content_scroll_offset, top_clip);
+    app.document.content_cursor_anchor = Some(cursor);
     scratch.constraints.clear();
     scratch.visible_indices.clear();
     let mut total_height = 0u16;
+    // Rows of the first rendered item scrolled off the top, and that item's full height.
+    let mut clip = 0u16;
+    let mut top_full_height = 0u16;
     for (i, item) in app.document.content_items.iter().enumerate().skip(scroll_offset) {
-        if !app.is_content_item_visible(i) {
+        if !is_shown(i) {
             continue;
         }
         if total_height >= inner_area.height {
             break;
         }
-        let item_height = get_item_height(i, item);
+        let mut item_height = get_item_height(i, item);
+        if scratch.visible_indices.is_empty() && i == scroll_offset && top_clip > 0 && top_clip < item_height {
+            clip = top_clip;
+            top_full_height = item_height;
+            item_height -= clip;
+        }
         let visible_height = visible_item_height(total_height, inner_area.height, item_height);
         scratch.constraints.push(Constraint::Length(visible_height));
         scratch.visible_indices.push(i);
         total_height = total_height.saturating_add(visible_height);
     }
+    app.state.content_top_clip = clip;
     if scratch.constraints.is_empty() {
         app.state.content_area = inner_area;
         app.state.content_item_rects.clear();
@@ -351,10 +404,33 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     let chunks = Layout::default().direction(Direction::Vertical).constraints(scratch.constraints.clone()).split(inner_area);
     let visible_indices = &scratch.visible_indices;
     if !app.state.zen_mode {
-        let shown: Vec<bool> = (0..app.document.content_items.len()).map(|i| app.is_content_item_visible(i)).collect();
-        let total = shown.iter().filter(|&&v| v).count();
-        let top = shown[..scroll_offset.min(shown.len())].iter().filter(|&&v| v).count();
-        crate::ui::scroll::render_vertical_scrollbar(f, theme, area, inner_area, total, top, visible_indices.len());
+        // Row-based thumb from cheap height estimates (cached text heights; code, table and diagram rows count 1).
+        let estimate = |i: usize, item: &ContentItem| -> usize {
+            match item {
+                ContentItem::CodeLine { .. } | ContentItem::TableRow { .. } | ContentItem::Diagram { .. } => 1,
+                _ => get_item_height(i, item) as usize,
+            }
+        };
+        let mut total = 0usize;
+        let mut top = 0usize;
+        for (i, item) in app.document.content_items.iter().enumerate() {
+            if !is_shown(i) {
+                continue;
+            }
+            let h = estimate(i, item);
+            if i < scroll_offset {
+                top += h;
+            } else if i == scroll_offset {
+                top += (clip as usize).min(h);
+            }
+            total += h;
+        }
+        let last_visible_item = (0..item_count).rev().find(|&i| is_shown(i));
+        if total_height <= inner_area.height && visible_indices.last().copied() == last_visible_item && total_height > 0 && last_visible_item.is_some() {
+            // The document's last row is on screen: the thumb sits at the bottom whatever the estimates said.
+            top = top.max(total.saturating_sub(view_h));
+        }
+        crate::ui::scroll::render_vertical_scrollbar(f, theme, area, inner_area, total, top, view_h);
     }
     code_block_highlights = visible_code_block_highlights(app, visible_indices);
     app.state.content_area = inner_area;
@@ -369,6 +445,29 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             break;
         }
         let is_cursor_line = item_idx == cursor && is_focused;
+        // A partly scrolled-off top item is rendered at full height offscreen, then its visible rows are copied.
+        let offscreen = chunk_idx == 0 && clip > 0;
+        let (item_rect, viewport) = if offscreen {
+            let rect = Rect { x: inner_area.x, y: 0, width: chunks[0].width, height: top_full_height.min(clip.saturating_add(inner_area.height)) };
+            (rect, rect)
+        } else {
+            (chunks[chunk_idx], inner_area)
+        };
+        let mut frame_buffer = None;
+        let inline_rects_before = app.state.inline_image_rects.len();
+        if offscreen {
+            let mut buffer = ratatui::buffer::Buffer::empty(item_rect);
+            for x in item_rect.left()..item_rect.right() {
+                if let Some(template) = f.buffer_mut().cell((x, inner_area.y)).cloned() {
+                    for y in item_rect.top()..item_rect.bottom() {
+                        buffer[(x, y)] = template.clone();
+                    }
+                }
+            }
+            std::mem::swap(f.buffer_mut(), &mut buffer);
+            frame_buffer = Some(buffer);
+            app.images.clip_deferred = Some(Vec::new());
+        }
         let is_hovered = app.state.mouse_hover_item == Some(item_idx);
         match &app.document.content_items[item_idx] {
             ContentItem::TextLine { range, callout, .. } => {
@@ -380,40 +479,40 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
                 let selected_link = if is_cursor_line { app.document.selected_link_index } else { 0 };
                 let wiki_validator = |target: &str| app.wiki_link_exists(target);
                 let fold_state = if app.is_heading_at(item_idx) { Some(app.is_heading_folded(item_idx)) } else { None };
-                let context = RenderContext::new(&app.state.theme, chunks[chunk_idx], is_cursor_line, selected_link, has_link);
+                let context = RenderContext::new(&app.state.theme, item_rect, is_cursor_line, selected_link, has_link);
                 let placements = render_content_line(f, line, context, Some(wiki_validator), fold_state, &inline_math[item_idx], *callout);
-                render_inline_math(f, app, item_idx, &inline_math[item_idx], &placements, inner_area);
+                render_inline_math(f, app, item_idx, &inline_math[item_idx], &placements, viewport);
                 if !skip_images && app.inline_image_count_at(item_idx) > 0 {
                     let text_height = item_text_heights[item_idx];
-                    render_inline_thumbnails(f, app, item_idx, chunks[chunk_idx], inner_area, (text_height, inline_image_height), is_cursor_line);
+                    render_inline_thumbnails(f, app, item_idx, item_rect, viewport, (text_height, inline_image_height), is_cursor_line);
                 }
             }
             ContentItem::Callout { range, .. } => {
-                let context = RenderContext::new(&app.state.theme, chunks[chunk_idx], is_cursor_line, 0, false);
+                let context = RenderContext::new(&app.state.theme, item_rect, is_cursor_line, 0, false);
                 render_callout_header(f, app.document_slice(*range), app.is_callout_folded(item_idx), context);
             }
             ContentItem::MathBlock { range, marker, indent, .. } => {
                 let latex = app.document_slice(*range).trim().to_string();
                 let marker = app.document_slice(*marker).to_string();
                 let state = math_blocks.get(item_idx).and_then(Option::as_ref).cloned().unwrap_or(MathBlockRenderState::Unsupported { height: 3 });
-                render_math_block(f, app, MathBlockView { item_index: item_idx, latex: &latex, state: &state, viewport: inner_area, is_cursor: is_cursor_line, marker: &marker, indent: *indent }, chunks[chunk_idx]);
+                render_math_block(f, app, MathBlockView { item_index: item_idx, latex: &latex, state: &state, viewport: viewport, is_cursor: is_cursor_line, marker: &marker, indent: *indent }, item_rect);
             }
             ContentItem::Image { path, .. } => {
                 if !skip_images {
-                    render_inline_image_with_cursor(f, app, item_idx, *path, chunks[chunk_idx], inner_area, (is_cursor_line, is_hovered));
+                    render_inline_image_with_cursor(f, app, item_idx, *path, item_rect, viewport, (is_cursor_line, is_hovered));
                 }
             }
             ContentItem::Diagram { range, .. } => {
                 let source = app.document_slice(*range).to_string();
                 let state = diagram_blocks.get(item_idx).and_then(Option::as_ref).cloned().unwrap_or(DiagramBlockState::Pending);
-                render_diagram_block(f, app, DiagramBlockView { item_index: item_idx, source: &source, state: &state, viewport: inner_area, is_cursor: is_cursor_line, is_hovered }, chunks[chunk_idx]);
+                render_diagram_block(f, app, DiagramBlockView { item_index: item_idx, source: &source, state: &state, viewport: viewport, is_cursor: is_cursor_line, is_hovered }, item_rect);
             }
             ContentItem::CodeLine { range, .. } => {
                 let highlighted_spans = code_block_highlights.get(&item_idx).cloned();
-                render_code_line(f, &app.state.theme, app.document_slice(*range), highlighted_spans, chunks[chunk_idx], is_cursor_line);
+                render_code_line(f, &app.state.theme, app.document_slice(*range), highlighted_spans, item_rect, is_cursor_line);
             }
             ContentItem::CodeFence { language, .. } => {
-                render_code_fence(f, &app.state.theme, app.document_slice(*language), chunks[chunk_idx], is_cursor_line);
+                render_code_fence(f, &app.state.theme, app.document_slice(*language), item_rect, is_cursor_line);
             }
             ContentItem::TaskItem { text, checked, indent, .. } => {
                 let text = app.document_slice(*text);
@@ -421,18 +520,18 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
                 let has_links = !app.item_all_links_at(item_idx).is_empty();
                 let has_next_sibling = task_has_next_sibling(&app.document.content_items, item_idx, *indent);
                 let wiki_validator = |target: &str| app.wiki_link_exists(target);
-                let context = RenderContext::new(&app.state.theme, chunks[chunk_idx], is_cursor_line, selected_link, has_links);
+                let context = RenderContext::new(&app.state.theme, item_rect, is_cursor_line, selected_link, has_links);
                 let task = TaskItemRenderState { checked: *checked, indent: *indent as usize, has_next_sibling };
                 let placements = render_task_item(f, text, task, context, Some(wiki_validator), &inline_math[item_idx]);
-                render_inline_math(f, app, item_idx, &inline_math[item_idx], &placements, inner_area);
+                render_inline_math(f, app, item_idx, &inline_math[item_idx], &placements, viewport);
                 if !skip_images && app.inline_image_count_at(item_idx) > 0 {
                     let text_height = item_text_heights[item_idx];
-                    render_inline_thumbnails(f, app, item_idx, chunks[chunk_idx], inner_area, (text_height, inline_image_height), is_cursor_line);
+                    render_inline_thumbnails(f, app, item_idx, item_rect, viewport, (text_height, inline_image_height), is_cursor_line);
                 }
             }
             ContentItem::TableRow { cells, is_separator, is_header, table, .. } => {
                 let has_link = !*is_separator && (is_cursor_line || is_hovered) && !app.item_all_links_at(item_idx).is_empty();
-                let context = RenderContext::new(&app.state.theme, chunks[chunk_idx], is_cursor_line, 0, has_link);
+                let context = RenderContext::new(&app.state.theme, item_rect, is_cursor_line, 0, has_link);
                 if let (Some(document), Some(metadata)) = (app.document(), app.table_metadata(*table)) {
                     render_table_row(f, document, cells, (*is_separator, *is_header), &metadata.column_widths, &metadata.alignments, context);
                 }
@@ -440,25 +539,58 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             ContentItem::Details { summary, content_lines, source_line } => {
                 let is_open = app.document.details_open_states.get(&(*source_line as usize)).copied().unwrap_or(false);
                 if let Some(document) = app.document() {
-                    let context = RenderContext::new(&app.state.theme, chunks[chunk_idx], is_cursor_line, 0, false);
+                    let context = RenderContext::new(&app.state.theme, item_rect, is_cursor_line, 0, false);
                     render_details(f, document, *summary, content_lines, is_open, context);
                 }
             }
             ContentItem::FrontmatterDelimiter { .. } => {
-                render_frontmatter_delimiter(f, &app.state.theme, chunks[chunk_idx], is_cursor_line);
+                render_frontmatter_delimiter(f, &app.state.theme, item_rect, is_cursor_line);
             }
             ContentItem::FrontmatterLine { key, value, .. } => {
-                render_frontmatter_line(f, &app.state.theme, app.document_slice(*key), app.document_slice(*value), chunks[chunk_idx], is_cursor_line);
+                render_frontmatter_line(f, &app.state.theme, app.document_slice(*key), app.document_slice(*value), item_rect, is_cursor_line);
             }
             ContentItem::TagBadges => {
                 if let Some(frontmatter) = app.current_note().and_then(|note| note.frontmatter.as_ref()) {
-                    render_tag_badges_inline(f, &app.state.theme, &frontmatter.tags, frontmatter.date.as_deref(), chunks[chunk_idx], is_cursor_line);
+                    render_tag_badges_inline(f, &app.state.theme, &frontmatter.tags, frontmatter.date.as_deref(), item_rect, is_cursor_line);
+                }
+            }
+        }
+        if let Some(mut real) = frame_buffer.take() {
+            std::mem::swap(f.buffer_mut(), &mut real);
+            let offscreen_buffer = real;
+            let visible_rows = chunks[0].height;
+            for row in 0..visible_rows {
+                for x in item_rect.left()..item_rect.right() {
+                    if let (Some(from), Some(to)) = (offscreen_buffer.cell((x, clip + row)), f.buffer_mut().cell_mut((x, inner_area.y + row))) {
+                        *to = from.clone();
+                    }
+                }
+            }
+            // Protocol images cannot be copied cell by cell: redraw them shifted up by the clip.
+            let deferred = app.images.clip_deferred.take().unwrap_or_default();
+            for (key, placement) in deferred {
+                if let Some(state) = app.images.image_states.get(&key) {
+                    let target = Rect { x: placement.x, y: inner_area.y, width: placement.width, height: visible_rows };
+                    f.render_widget(SlicedImage::new(&state.image, SignedPosition::from((0, placement.y as i16 - clip as i16))), target);
+                }
+            }
+            // Hit rects recorded in offscreen coordinates move to the screen and lose their clipped part.
+            let mut index = inline_rects_before;
+            while index < app.state.inline_image_rects.len() {
+                let rect = app.state.inline_image_rects[index].rect;
+                let top = rect.top().max(clip);
+                let bottom = rect.bottom().min(clip + visible_rows);
+                if top >= bottom {
+                    app.state.inline_image_rects.remove(index);
+                } else {
+                    app.state.inline_image_rects[index].rect = Rect { x: rect.x, y: inner_area.y + top - clip, width: rect.width, height: bottom - top };
+                    index += 1;
                 }
             }
         }
     }
     if app.search.buffer_search.active && !app.search.buffer_search.matches.is_empty() {
-        apply_content_search_highlights(f, app, visible_indices, &chunks);
+        apply_content_search_highlights(f, app, visible_indices, &chunks, clip);
     }
     app.document.content_render_scratch = scratch;
     app.finish_image_frame();

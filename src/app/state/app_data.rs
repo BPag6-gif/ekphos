@@ -723,8 +723,16 @@ pub struct DocumentState {
     pub content_viewport_pinned: bool,
     /// A wheel scroll is waiting for the next frame to pull the cursor into the new viewport.
     pub content_wheel_pending: bool,
+    /// Screen rows the wheel asked to move the content viewport (down positive) since the last frame.
+    pub content_wheel_delta: i32,
     pub content_cursor: usize,
+    /// 1-based index of the item at the top of the viewport.
     pub content_scroll_offset: usize,
+    /// `(content_scroll_offset it belongs to, rows clipped off the top of that item)`. Ignored when the
+    /// offset was changed by anything but the renderer.
+    pub content_scroll_rows: (usize, u16),
+    /// Cursor item seen at the last frame, to tell keyboard moves from redraws.
+    pub content_cursor_anchor: Option<usize>,
     pub content_items: Vec<ContentItem>,
     pub document_tables: Vec<TableMetadata>,
     pub document_links: Vec<LinkInfo>,
@@ -756,8 +764,11 @@ impl DocumentState {
             outline_scroll_anchor: None,
             content_viewport_pinned: false,
             content_wheel_pending: false,
+            content_wheel_delta: 0,
             content_cursor: 0,
             content_scroll_offset: 0,
+            content_scroll_rows: (0, 0),
+            content_cursor_anchor: None,
             content_items: Vec::new(),
             document_tables: Vec::new(),
             document_links: Vec::new(),
@@ -932,11 +943,13 @@ pub struct ImageService {
     pub image_states: HashMap<String, ImageState>,
     pub(crate) render_epoch: u64,
     pub(crate) protocol_bytes: usize,
+    /// While a clipped item is rendered offscreen: image placements `(state key, area)` to draw afterwards.
+    pub(crate) clip_deferred: Option<Vec<(String, ratatui::layout::Rect)>>,
 }
 
 impl ImageService {
     pub(crate) fn new(worker: ImageWorkerService, picker: Option<Picker>) -> Self {
-        Self { worker, picker, image_states: HashMap::new(), render_epoch: 0, protocol_bytes: 0 }
+        Self { worker, picker, image_states: HashMap::new(), render_epoch: 0, protocol_bytes: 0, clip_deferred: None }
     }
 }
 
@@ -1024,7 +1037,10 @@ pub struct UiState {
     pub key_is_repeat: bool,
     pub outline_area: Rect,
     pub mouse_hover_item: Option<usize>,
+    /// Visible rect of every rendered content item, top to bottom.
     pub content_item_rects: Vec<(usize, Rect)>,
+    /// Rows of the first rect's item that are scrolled off the top of the viewport.
+    pub content_top_clip: u16,
     pub inline_image_rects: Vec<InlineImageRect>,
     pub mouse_hover_inline_image: Option<(usize, usize)>,
     pub(crate) syntax_service: SyntaxService,

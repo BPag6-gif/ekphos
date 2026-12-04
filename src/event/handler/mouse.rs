@@ -115,7 +115,7 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                 if in_content_area {
                     let hovered_inline_image = app.state.inline_image_rects.iter().find(|image| mouse_x >= image.rect.x && mouse_x < image.rect.x + image.rect.width && mouse_y >= image.rect.y && mouse_y < image.rect.y + image.rect.height);
                     app.state.mouse_hover_inline_image = hovered_inline_image.map(|image| (image.item_index, image.selection_index));
-                    let hovered_item = app.state.content_item_rects.iter().find(|(_, rect)| mouse_y >= rect.y && mouse_y < rect.y + rect.height).map(|(idx, _)| *idx);
+                    let hovered_item = content_item_at(app, mouse_y).map(|(idx, _, _)| idx);
                     if let Some(idx) = hovered_item {
                         if app.state.mouse_hover_inline_image.is_some() || app.item_has_link_at(idx) || app.item_is_image_at(idx).is_some() || app.item_is_diagram_at(idx) {
                             app.state.mouse_hover_item = Some(idx);
@@ -171,14 +171,13 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                         open_selected_content_target(app);
                         return;
                     }
-                    let clicked_item = app.state.content_item_rects.iter().find(|(_, rect)| mouse_y >= rect.y && mouse_y < rect.y + rect.height).copied();
-                    if let Some((idx, item_rect)) = clicked_item {
+                    if let Some((idx, item_rect, clip)) = content_item_at(app, mouse_y) {
                         if app.is_content_item_visible(idx) {
                             app.document.content_cursor = idx;
                             app.document.selected_link_index = 0;
                         }
-                        let clicked_rendered_col = crate::ui::content_item_click_col(app, idx, item_rect, mouse_x, mouse_y);
-                        if mouse_y == item_rect.y && app.is_click_on_task_checkbox(idx, mouse_x, app.state.content_area.x) {
+                        let clicked_rendered_col = crate::ui::content_item_click_col(app, idx, item_rect, mouse_x, mouse_y + clip);
+                        if mouse_y == item_rect.y && clip == 0 && app.is_click_on_task_checkbox(idx, mouse_x, app.state.content_area.x) {
                             app.toggle_task_at(idx);
                         } else if let Some(url) = clicked_rendered_col.and_then(|col| app.find_clicked_link_at_col(idx, col)) {
                             app.open_link(&url);
@@ -565,12 +564,19 @@ fn wheel_scroll_side_panels(app: &mut App, column: u16, row: u16, down: bool) ->
     }
 }
 
-/// Wheel over the rendered note moves its viewport; the next frame clamps it and pulls the cursor inside.
+/// The content item under screen row `y`: `(item index, its visible rect, rows of it scrolled off above the rect)`.
+/// Only the first item can be clipped at the top.
+fn content_item_at(app: &App, y: u16) -> Option<(usize, ratatui::layout::Rect, u16)> {
+    let (position, &(index, rect)) = app.state.content_item_rects.iter().enumerate().find(|(_, (_, rect))| y >= rect.y && y < rect.y + rect.height)?;
+    Some((index, rect, if position == 0 { app.state.content_top_clip } else { 0 }))
+}
+
+/// Wheel over the rendered note moves its viewport by `WHEEL_STEP` screen rows. The move is only recorded here;
+/// the next frame knows the item heights, applies it, clamps it to the last page and pulls the cursor inside.
 fn wheel_scroll_content(app: &mut App, down: bool) {
-    let step = crate::ui::scroll::WHEEL_STEP;
-    let top = app.document.content_scroll_offset.saturating_sub(1);
-    let top = if down { top.saturating_add(step) } else { top.saturating_sub(step) };
-    app.document.content_scroll_offset = top + 1;
+    let step = crate::ui::scroll::WHEEL_STEP as i32;
+    let delta = &mut app.document.content_wheel_delta;
+    *delta = delta.saturating_add(if down { step } else { -step });
     app.document.content_viewport_pinned = true;
     app.document.content_wheel_pending = true;
 }

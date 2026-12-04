@@ -21,6 +21,8 @@ mod event_loop;
 mod graph;
 mod helix;
 mod mouse;
+#[cfg(test)]
+mod scroll_tests;
 mod search;
 mod standard;
 mod vim_modes;

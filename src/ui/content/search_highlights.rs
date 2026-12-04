@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn apply_content_search_highlights(f: &mut Frame, app: &App, visible_indices: &[usize], chunks: &[Rect]) {
+pub(super) fn apply_content_search_highlights(f: &mut Frame, app: &App, visible_indices: &[usize], chunks: &[Rect], top_clip: u16) {
     let theme = &app.state.theme;
     let current_match_idx = app.search.buffer_search.current_match_index;
     let Some(document) = app.document() else {
@@ -9,6 +9,10 @@ pub(super) fn apply_content_search_highlights(f: &mut Frame, app: &App, visible_
     for (chunk_idx, &item_idx) in visible_indices.iter().enumerate() {
         if chunk_idx >= chunks.len() {
             break;
+        }
+        if chunk_idx == 0 && top_clip > 0 {
+            // The line a match sits on is scrolled off the top.
+            continue;
         }
         let source_line = app.document.content_items.get(item_idx).map(ContentItem::source_line).unwrap_or(usize::MAX);
         let raw_line = document.line(source_line).unwrap_or("");

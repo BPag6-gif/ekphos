@@ -337,7 +337,7 @@ mod tests {
         assert!(screen.contains("New folder") && screen.contains("New file"), "{screen}");
         assert!(screen.contains('┃'), "content scrollbar thumb missing:\n{screen}");
         for _ in 0..12 {
-            fixture.app.document.content_scroll_offset += crate::ui::scroll::WHEEL_STEP;
+            fixture.app.document.content_wheel_delta += crate::ui::scroll::WHEEL_STEP as i32;
             fixture.app.document.content_viewport_pinned = true;
             fixture.app.document.content_wheel_pending = true;
             draw(&mut fixture, 100, 20);

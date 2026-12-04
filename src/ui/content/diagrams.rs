@@ -207,9 +207,7 @@ pub(super) fn render_diagram_block(f: &mut Frame, app: &mut App, view: DiagramBl
             let image_area = Rect { x: inner.x.saturating_add(inner.width.saturating_sub(size.width) / 2), y: inner.y, width: size.width.min(inner.width), height: size.height }.intersection(inner);
             if image_area.width > 0 && image_area.height > 0 {
                 let state_key = ensure_diagram_image_state(app, view.item_index, image_key, *size);
-                if let Some(image_state) = app.images.image_states.get(&state_key) {
-                    f.render_widget(SlicedImage::new(&image_state.image, SignedPosition::from((0, 0))), image_area);
-                }
+                draw_image(f, app, &state_key, image_area);
             }
         }
         DiagramBlockState::Pending => {

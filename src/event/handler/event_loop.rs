@@ -102,8 +102,12 @@ pub(super) fn note_key_repeat(app: &mut App, key: crossterm::event::KeyEvent) {
 }
 
 pub(super) fn process_events(_terminal: &mut Terminal<CrosstermBackend<Box<dyn io::Write>>>, app: &mut App, needs_render: &mut bool) -> io::Result<bool> {
-    const MAX_EVENTS_PER_BATCH: u8 = 8;
-    let mut count = 0u8;
+    // Drain every immediately-available event before redrawing, so a wheel/trackpad burst costs one frame and
+    // the viewport never lags behind it. The caps only bound the time before the next frame under a flood.
+    const MAX_EVENTS_PER_BATCH: u16 = 1024;
+    const MAX_BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(12);
+    let started = std::time::Instant::now();
+    let mut count = 0u16;
     loop {
         let event = event::read()?;
         count += 1;
@@ -125,7 +129,7 @@ pub(super) fn process_events(_terminal: &mut Terminal<CrosstermBackend<Box<dyn i
             Event::Resize(_, _) => {}
             _ => {}
         }
-        if count >= MAX_EVENTS_PER_BATCH || !event::poll(std::time::Duration::ZERO)? {
+        if count >= MAX_EVENTS_PER_BATCH || started.elapsed() >= MAX_BATCH_TIME || !event::poll(std::time::Duration::ZERO)? {
             break;
         }
     }
