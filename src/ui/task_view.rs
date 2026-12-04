@@ -2,7 +2,7 @@ use ratatui::{
     layout::{Alignment, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
+    widgets::{Clear, Paragraph},
     Frame,
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -178,9 +178,8 @@ fn render_rows(f: &mut Frame, app: &mut App, theme: &Theme, area: Rect) {
     }
     app.tasks.row_hits = hits;
     if scrollbar {
-        let mut state = ScrollbarState::new(count).position(app.tasks.scroll_offset).viewport_content_length(list_height);
         let scrollbar_area = Rect::new(area.x + row_width, area.y, 1, area.height);
-        f.render_stateful_widget(Scrollbar::new(ScrollbarOrientation::VerticalRight).begin_symbol(None).end_symbol(None).track_symbol(Some("│")).thumb_symbol("┃").style(Style::default().fg(theme.muted)).thumb_style(Style::default().fg(theme.primary)), scrollbar_area, &mut state);
+        super::scroll::render_slider_column(f, theme, scrollbar_area, count, app.tasks.scroll_offset, list_height);
     }
 }
 

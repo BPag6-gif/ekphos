@@ -263,7 +263,7 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [9_545_930_362_269_224_520, 14_233_943_216_292_910_128, 13_043_517_074_835_882_794, 10_935_485_040_301_950_378]);
+        assert_eq!(actual, [3_242_509_773_644_711_412, 14_233_943_216_292_910_128, 13_043_517_074_835_882_794, 10_935_485_040_301_950_378]);
     }
 
     #[test]
@@ -341,7 +341,7 @@ mod tests {
             eprintln!("{screen}");
         }
         assert!(screen.contains("New folder") && screen.contains("New file"), "{screen}");
-        assert!(screen.contains('┃'), "content scrollbar thumb missing:\n{screen}");
+        assert!(screen.contains('━'), "content scrollbar handle missing:\n{screen}");
         for _ in 0..12 {
             fixture.app.document.content_wheel_delta += crate::ui::scroll::WHEEL_STEP as i32;
             fixture.app.document.content_viewport_pinned = true;
@@ -640,7 +640,7 @@ mod tests {
         let content: String = (0..14).map(|y| row_text(&buffer, y)).collect();
         assert!(content.contains("filler task number 39"), "{content}");
         assert!(content.contains("40/40"), "{content}");
-        assert!(content.contains("┃"), "scrollbar thumb missing: {content}");
+        assert!(content.contains("━"), "scrollbar handle missing: {content}");
         assert_eq!(fixture.app.tasks.row_hits.len(), 9);
         assert_eq!(fixture.app.tasks.scroll_offset, 31);
         let narrow = draw(&mut fixture, 30, 6);
