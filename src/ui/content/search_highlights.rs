@@ -3,6 +3,7 @@ use super::*;
 pub(super) fn apply_content_search_highlights(f: &mut Frame, app: &App, visible_indices: &[usize], chunks: &[Rect], top_clip: u16) {
     let theme = &app.state.theme;
     let current_match_idx = app.search.buffer_search.current_match_index;
+    let indent = app.state.config.content.effective_blockquote_indent();
     let Some(document) = app.document() else {
         return;
     };
@@ -33,10 +34,13 @@ pub(super) fn apply_content_search_highlights(f: &mut Frame, app: &App, visible_
                     }
                     Some(ContentItem::TextLine { range, .. }) => {
                         let line = normalize_whitespace(document.slice(*range));
-                        let (rendered_prefix_len, raw_prefix_len, content_text) = [("###### ", 2), ("##### ", 2), ("#### ", 4), ("### ", 4), ("## ", 4), ("# ", 4), ("- ", 4), ("* ", 4), ("> ", 4)]
-                            .into_iter()
-                            .find_map(|(prefix, rendered)| line.strip_prefix(prefix).map(|content| (rendered, prefix.len(), content.to_string())))
-                            .unwrap_or_else(|| (2, 0, line.to_string()));
+                        let quote_prefix = crate::core::markdown::quote_line(&line).map(|quote| (2 + quote_bars_width(quote.depth, indent, area.width), line[..quote.body_start].chars().count(), quote.body.to_string()));
+                        let (rendered_prefix_len, raw_prefix_len, content_text) = quote_prefix.unwrap_or_else(|| {
+                            [("###### ", 2), ("##### ", 2), ("#### ", 4), ("### ", 4), ("## ", 4), ("# ", 4), ("- ", 4), ("* ", 4)]
+                                .into_iter()
+                                .find_map(|(prefix, rendered)| line.strip_prefix(prefix).map(|content| (rendered, prefix.len(), content.to_string())))
+                                .unwrap_or_else(|| (2, 0, line.to_string()))
+                        });
                         if m.start_col < raw_prefix_len {
                             continue;
                         }

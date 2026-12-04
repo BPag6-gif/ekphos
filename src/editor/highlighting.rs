@@ -403,14 +403,9 @@ impl Editor {
             self.highlight_index.insert(HighlightRange::new(row, 0, header_end.min(line_len), Style::default().fg(color).add_modifier(Modifier::BOLD), HighlightType::Header));
             return;
         }
-        if line.trim_start().starts_with('>') {
-            let byte_start = line.find('>').unwrap_or(0);
-            let start = line[..byte_start].chars().count();
-            let (end, style) = match crate::core::markdown::callout(&line[byte_start..]) {
-                Some(callout) => (start + line[byte_start..byte_start + callout.marker_end].chars().count(), Style::default().fg(self.blockquote_color).add_modifier(Modifier::BOLD)),
-                None => (start + 1, Style::default().fg(self.blockquote_color)),
-            };
-            self.highlight_index.insert(HighlightRange::new(row, start, end, style, HighlightType::Blockquote));
+        for (range, callout) in crate::core::markdown::quote_marker_ranges(line) {
+            let style = Style::default().fg(self.blockquote_color);
+            self.highlight_index.insert(HighlightRange::new(row, range.start, range.end, if callout { style.add_modifier(Modifier::BOLD) } else { style }, HighlightType::Blockquote));
         }
         self.highlight_list_marker(row, line);
         self.highlight_inline_code(row, line);

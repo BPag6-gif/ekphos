@@ -290,14 +290,9 @@ fn highlight_markdown_line(row: usize, line: &str, colors: &HighlightColors, hig
         return;
     }
     let trimmed = line.trim_start();
-    if !trimmed.is_empty() && trimmed.as_bytes()[0] == b'>' {
-        let start = line.len() - trimmed.len();
-        let char_start = line[..start].chars().count();
-        let (char_end, style) = match crate::core::markdown::callout(trimmed) {
-            Some(callout) => (char_start + trimmed[..callout.marker_end].chars().count(), Style::default().fg(colors.blockquote_color).add_modifier(Modifier::BOLD)),
-            None => (char_start + 1, Style::default().fg(colors.blockquote_color)),
-        };
-        highlights.push(HighlightRange::new(row, char_start, char_end, style, HighlightType::Blockquote));
+    for (range, callout) in crate::core::markdown::quote_marker_ranges(line) {
+        let style = Style::default().fg(colors.blockquote_color);
+        highlights.push(HighlightRange::new(row, range.start, range.end, if callout { style.add_modifier(Modifier::BOLD) } else { style }, HighlightType::Blockquote));
     }
     highlight_details_tags_fast(row, line, colors, highlights);
     highlight_list_marker_fast(row, line, trimmed, colors, highlights);
@@ -839,6 +834,21 @@ mod tests {
         assert!(bq.is_some(), "Should find blockquote highlight");
         assert_eq!(bq.unwrap().start_col, 0);
         assert_eq!(bq.unwrap().end_col, 1);
+    }
+
+    #[test]
+    fn every_marker_of_a_nested_quote_is_highlighted() {
+        let colors = HighlightColors::default();
+        let markers = |content: &str| {
+            let (highlights, _) = compute_all_highlights(content, &colors);
+            highlights.iter().filter(|h| h.highlight_type == HighlightType::Blockquote).map(|h| (h.row, h.start_col, h.end_col, h.style.add_modifier.contains(Modifier::BOLD))).collect::<Vec<_>>()
+        };
+        assert_eq!(markers("> > > deep"), [(0, 0, 1, false), (0, 2, 3, false), (0, 4, 5, false)]);
+        assert_eq!(markers(">>>>>> six"), (0..6).map(|column| (0, column, column + 1, false)).collect::<Vec<_>>());
+        assert_eq!(markers("> >  > 你好\n>> x"), [(0, 0, 1, false), (0, 2, 3, false), (0, 5, 6, false), (1, 0, 1, false), (1, 1, 2, false)]);
+        assert_eq!(markers("  > > indented"), [(0, 2, 3, false), (0, 4, 5, false)]);
+        assert_eq!(markers("> > [!tip]- Inner"), [(0, 0, 1, false), (0, 2, 11, true)]);
+        assert!(markers("not > a quote").is_empty());
     }
 
     #[test]

@@ -128,6 +128,7 @@ struct ModelKey {
     max_height: u16,
     image_heights: (u16, u16),
     big_headings: bool,
+    quote_indent: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +140,7 @@ struct LayoutKey {
     max_height: u16,
     image_heights: (u16, u16),
     big_headings: bool,
+    quote_indent: usize,
     source_width: usize,
     wrap: bool,
     /// Rendered blocks start this many columns right of the text area so their text lines up with the
@@ -157,6 +159,8 @@ pub struct LiveEditorState {
     block_text: Vec<u64>,
     models: HashMap<ModelKey, Arc<BlockModel>>,
     layout: Option<LayoutKey>,
+    /// `content.blockquote_indent` the models were measured with (part of every model's key).
+    quote_indent: usize,
     /// Raw (source-shown) blocks, inclusive.
     raw_blocks: (usize, usize),
 }
@@ -167,7 +171,7 @@ impl LiveEditorState {
     }
 
     fn model_key(&self, block: usize, width: u16, max_height: u16, image_heights: (u16, u16), big_headings: bool) -> ModelKey {
-        ModelKey { text: self.block_text[block], width, max_height, image_heights, big_headings }
+        ModelKey { text: self.block_text[block], width, max_height, image_heights, big_headings, quote_indent: self.quote_indent }
     }
 }
 
@@ -188,13 +192,20 @@ fn hash_block(lines: &[&str], block: &LiveBlock) -> u64 {
 
 /// Where the rendered text of a line item starts: the source column its body begins at, and (when the row
 /// shows that body unchanged) the x of its first character within the block's rect.
-fn item_text_origin(document: &DocumentSnapshot, item: &ContentItem, theme: &Theme) -> (usize, Option<usize>) {
+fn item_text_origin(document: &DocumentSnapshot, item: &ContentItem, theme: &Theme, quote: (usize, u16)) -> (usize, Option<usize>) {
     let line = document.line(item.source_line()).unwrap_or("");
     match item {
         ContentItem::TextLine { heading_level, callout: None, .. } => {
             if *heading_level > 0 || line.starts_with('#') {
                 let start = line.find(' ').map_or(line.len(), |space| space + 1);
                 return (line[..start].chars().count(), None);
+            }
+            if let Some(quoted) = crate::core::markdown::quote_line(line) {
+                // The body starts after the bars (drawn as wide as the `>` markers they replace, or not).
+                let (indent, width) = quote;
+                let bars = quote_bars_width(quoted.depth, indent, width);
+                let plain = !line.contains(['\t', '\u{00A0}']) && parse_inline_formatting::<fn(&str) -> bool>(quoted.body, theme, None, None).iter().map(|span| span.content.as_ref()).collect::<String>() == quoted.body;
+                return (line[..quoted.body_start].chars().count(), plain.then_some(2 + bars));
             }
             let start = crate::core::markdown::block_content_start(line);
             let body = &line[start..];
@@ -240,7 +251,7 @@ fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, bloc
         }
     }
     let theme = app.state.theme.clone();
-    let metrics = ItemMetrics { theme: &theme, width, max_item_height: max_height.max(1), image_height: app.state.config.effective_image_height(), inline_image_height: app.state.config.effective_inline_image_height(), document: &document, tables: &parsed.tables, link_ranges: &parsed.link_ranges, big_headings };
+    let metrics = ItemMetrics { theme: &theme, width, max_item_height: max_height.max(1), image_height: app.state.config.effective_image_height(), inline_image_height: app.state.config.effective_inline_image_height(), document: &document, tables: &parsed.tables, link_ranges: &parsed.link_ranges, big_headings, quote_indent: app.state.config.content.effective_blockquote_indent() };
     let text_heights: Vec<u16> = parsed.items.iter().enumerate().map(|(index, item)| metrics.text_height(index, item, &inline_math[index])).collect();
     let heights: Vec<u16> = parsed
         .items
@@ -255,7 +266,7 @@ fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, bloc
     let last_line = block_lines.saturating_sub(1);
     for (item, height) in parsed.items.iter().zip(&heights) {
         let line = item.source_line().min(last_line);
-        let (col, exact) = item_text_origin(&document, item, &theme);
+        let (col, exact) = item_text_origin(&document, item, &theme, (metrics.quote_indent, width));
         for row in 0..*height {
             rows.push(LiveRowTarget { line, col, exact_x: if row == 0 && *height == 1 { exact } else { None } });
         }
@@ -299,6 +310,8 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
     let max_height = u16::try_from(layout.inner_height).unwrap_or(u16::MAX).max(1);
     let image_heights = (app.state.config.effective_image_height(), app.state.config.effective_inline_image_height());
     let big_headings = app.big_headings_active();
+    let quote_indent = app.state.config.content.effective_blockquote_indent();
+    state.quote_indent = quote_indent;
     let revision = app.editor.revision();
     let line_count = app.editor.line_count();
     if state.segmented != Some((revision, line_count)) {
@@ -320,7 +333,7 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
         (Some(low), Some(high)) => (*low as usize, *high as usize),
         _ => (0, 0),
     };
-    let key = LayoutKey { revision, line_count, raw: raw_blocks, width, max_height, image_heights, big_headings, source_width: layout.inner_width, wrap: app.editor.line_wrap_enabled(), shift };
+    let key = LayoutKey { revision, line_count, raw: raw_blocks, width, max_height, image_heights, big_headings, quote_indent, source_width: layout.inner_width, wrap: app.editor.line_wrap_enabled(), shift };
     if state.layout == Some(key) && app.editor.live_rows().is_some() {
         return false;
     }
@@ -545,7 +558,7 @@ fn draw_item(f: &mut Frame, app: &mut App, theme: &Theme, model: &BlockModel, in
     let document = &model.document;
     let items = &model.parsed.items;
     let key = LIVE_IMAGE_KEY_BASE.saturating_add(start.saturating_mul(1024)).saturating_add(index);
-    let context = RenderContext::new(theme, rect, false, 0, false);
+    let context = RenderContext::new(theme, rect, false, 0, false).with_quote_indent(app.state.config.content.effective_blockquote_indent());
     // Same selection numbering as the note view (`App::item_inline_image_selections_at`).
     let inline_images = |model: &BlockModel| -> Vec<(String, usize)> {
         let Some(range) = model.parsed.link_ranges.get(index) else { return Vec::new() };

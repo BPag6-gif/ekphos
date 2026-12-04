@@ -29,6 +29,8 @@ pub struct Config {
     pub general: GeneralConfig,
     pub editor: EditorConfig,
     pub keybindings: KeybindingsConfig,
+    #[serde(skip_serializing_if = "ContentConfig::is_default")]
+    pub content: ContentConfig,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub frontmatter_templates: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -96,6 +98,31 @@ pub struct GeneralConfig {
     pub floating_cursor: bool,
     #[serde(default)]
     pub style: StyleMode,
+}
+/// How the rendered note draws its content (`[content]` in the config file).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentConfig {
+    /// Spaces after each blockquote bar: every nesting level of a quote is a `┃` plus this many spaces
+    /// (1 = the standard `┃ `). Values above [`ContentConfig::MAX_BLOCKQUOTE_INDENT`] are capped.
+    #[serde(default = "default_blockquote_indent")]
+    pub blockquote_indent: u16,
+}
+impl ContentConfig {
+    pub const MAX_BLOCKQUOTE_INDENT: u16 = 8;
+    pub fn effective_blockquote_indent(&self) -> usize {
+        self.blockquote_indent.min(Self::MAX_BLOCKQUOTE_INDENT) as usize
+    }
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+impl Default for ContentConfig {
+    fn default() -> Self {
+        Self { blockquote_indent: default_blockquote_indent() }
+    }
+}
+fn default_blockquote_indent() -> u16 {
+    1
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EditorConfig {
@@ -353,6 +380,8 @@ struct ConfigFile {
     #[serde(default)]
     keybindings: KeybindingsConfig,
     #[serde(default)]
+    content: ContentConfig,
+    #[serde(default)]
     frontmatter_templates: BTreeMap<String, String>,
     #[serde(default)]
     syntax_themes: BTreeMap<String, String>,
@@ -365,7 +394,7 @@ impl<'de> Deserialize<'de> for Config {
         D: serde::Deserializer<'de>,
     {
         let file = ConfigFile::deserialize(deserializer)?;
-        Ok(Self { general: file.general.unwrap_or(file.legacy_general), editor: file.editor, keybindings: file.keybindings, frontmatter_templates: file.frontmatter_templates, syntax_themes: file.syntax_themes })
+        Ok(Self { general: file.general.unwrap_or(file.legacy_general), editor: file.editor, keybindings: file.keybindings, content: file.content, frontmatter_templates: file.frontmatter_templates, syntax_themes: file.syntax_themes })
     }
 }
 impl Config {
@@ -1178,6 +1207,23 @@ fn lighten(color: Color, amount: u8) -> Color {
 mod tests {
     use super::*;
     use crate::keybindings::{AppCommand, Keymap};
+    #[test]
+    fn blockquote_indent_defaults_to_one_space_and_is_capped() {
+        let config = Config::default();
+        assert_eq!(config.content.blockquote_indent, 1);
+        assert_eq!(config.content.effective_blockquote_indent(), 1);
+        let older: Config = toml::from_str("[general]\ntheme = \"ekphos-dawn\"\n").unwrap();
+        assert_eq!(older.content.effective_blockquote_indent(), 1);
+        let wide: Config = toml::from_str("[content]\nblockquote_indent = 3\n").unwrap();
+        assert_eq!(wide.content.effective_blockquote_indent(), 3);
+        let tight: Config = toml::from_str("[content]\nblockquote_indent = 0\n").unwrap();
+        assert_eq!(tight.content.effective_blockquote_indent(), 0);
+        let huge: Config = toml::from_str("[content]\nblockquote_indent = 500\n").unwrap();
+        assert_eq!(huge.content.effective_blockquote_indent(), 8);
+        assert!(!toml::to_string(&Config::default()).unwrap().contains("blockquote_indent"), "the default is not written out");
+        assert!(toml::to_string(&wide).unwrap().contains("blockquote_indent = 3"));
+    }
+
     #[test]
     fn big_headings_default_on_and_older_configs_without_the_key_keep_it_on() {
         let config: Config = toml::from_str("notes_dir = '/tmp/notes'").unwrap();

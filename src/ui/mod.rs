@@ -15,6 +15,8 @@ mod graph_view;
 mod outline;
 mod panel;
 mod properties_dialog;
+#[cfg(test)]
+mod quote_tests;
 pub mod regions;
 pub mod row_viewport;
 pub mod scroll;
