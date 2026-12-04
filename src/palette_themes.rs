@@ -43,6 +43,7 @@ pub fn cycle_from(current: &str, forward: bool) -> ThemeName {
 /// Build a complete ekphos theme from a ratatui-themes palette.
 pub fn theme_from_palette(p: &ThemePalette) -> Theme {
     let surface = mix(p.bg, p.selection, 0.35);
+    let (active_line_bg, hover_line_bg) = crate::config::derive_line_highlights(p.bg, p.selection);
     Theme {
         background: p.bg,
         background_secondary: p.selection,
@@ -93,6 +94,8 @@ pub fn theme_from_palette(p: &ThemePalette) -> Theme {
             list_marker: p.secondary,
             bold: p.warning,
             italic: p.info,
+            active_line_bg,
+            hover_line_bg,
         },
         flat: FlatTheme { surface, surface_raised: mix(p.bg, p.selection, 0.6), content_bg: p.bg },
         syntax_theme: None,

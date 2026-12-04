@@ -19,6 +19,7 @@ pub use helix::{HelixChange, HelixRangeMode, HelixSelection, HelixSelectionSet, 
 pub use highlighting::MarkdownColors;
 pub use history::HistoryStats;
 use history::{EditOperation, History};
+pub use line_highlight::LineHighlight;
 use wrap::{WrapCache, WrapKey};
 
 use crossterm::event::KeyEvent;
@@ -388,6 +389,10 @@ pub struct Editor {
     right_padding: u16,
     block: Option<Block<'static>>,
     cursor_line_style: Style,
+    /// Tints for the cursor line and the hovered line (see `line_highlight`); `None` = no row highlighting.
+    line_highlight: Option<LineHighlight>,
+    /// Terminal row the mouse pointer is on inside the editor, while it is there.
+    hover_row: Option<u16>,
     /// Base style under every text cell (plain text colour and panel background), patched by highlights.
     text_style: Style,
     selection_style: Style,
@@ -436,6 +441,7 @@ mod commands;
 mod coordinates;
 mod folding;
 mod highlighting;
+mod line_highlight;
 mod navigation;
 mod rendering;
 mod selection;

@@ -1,12 +1,20 @@
 use super::*;
 use crate::ui::regions::{content_hit_at, ContentHit, Target};
 
+/// Remember the terminal row the pointer is on while it is over the editor being edited (the row the hover-line
+/// tint follows), or forget it when the pointer is anywhere else (another pane, a dialog or menu above the editor).
+fn track_editor_hover(app: &mut App, mouse: crossterm::event::MouseEvent) {
+    let over_editor = app.editor.mode == Mode::Edit && matches!(app.state.regions.hit(mouse.column, mouse.row), Some(Target::Editor));
+    app.editor.set_hover_row(over_editor.then_some(mouse.row));
+}
+
 pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEvent) {
     app.state.keymap.reset_pending();
     // Hit-testing reads the regions registered for the last frame; refresh them from the current state first, so
     // events that arrive in one batch (before the next frame) see dialogs and menus opened or closed by the
     // events before them, and so a mouse event before the first frame still finds its targets.
     ui::regions::build(app, app.state.screen_area);
+    track_editor_hover(app, mouse);
     if app.state.dialog == DialogState::EditorModeSelector {
         return;
     }

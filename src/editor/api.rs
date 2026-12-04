@@ -24,6 +24,8 @@ impl Editor {
             right_padding: 1,
             block: None,
             cursor_line_style: Style::default(),
+            line_highlight: None,
+            hover_row: None,
             text_style: Style::default(),
             selection_style: Style::default().bg(ratatui::style::Color::DarkGray),
             clipboard: None,

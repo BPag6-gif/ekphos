@@ -1357,11 +1357,16 @@ mod edit_colours {
         let edit = super::tests::draw(&mut fixture, 100, 12);
         let plain_edit = (content.x..content.right()).map(|x| &edit[(x, content.y)]).find(|cell| cell.symbol() == "p").cloned().unwrap();
         assert_eq!(plain_edit.fg, plain_preview.fg, "plain text colour changed when editing");
-        assert_eq!(plain_edit.bg, plain_preview.bg, "text background changed when editing");
+        // The only difference is the row highlight: the cursor line (the first row) carries the active-line tint right of the line-number gutter.
+        let cursor_row = content.y;
+        assert_eq!(plain_edit.bg, fixture.app.state.theme.editor.active_line_bg, "the cursor line is tinted");
         for y in content.y..content.bottom() {
             for x in content.x..content.right() {
-                assert_eq!(edit[(x, y)].bg, preview[(content.x, content.bottom() - 1)].bg, "editor background differs at ({x},{y})");
+                let in_gutter = x < content.x + fixture.app.editor.content_left_offset();
+                let expected = if y == cursor_row && !in_gutter { fixture.app.state.theme.editor.active_line_bg } else { preview[(content.x, content.bottom() - 1)].bg };
+                assert_eq!(edit[(x, y)].bg, expected, "editor background differs at ({x},{y})");
             }
         }
+        assert_eq!(preview[(content.x, content.bottom() - 1)].bg, fixture.app.state.theme.background, "the untinted rows keep the preview background");
     }
 }
