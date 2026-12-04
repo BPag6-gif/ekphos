@@ -18,10 +18,10 @@ pub const CANVAS: &str = "\u{f0001}";
 pub const BASE: &str = "\u{f04eb}";
 /// Material vector-polyline: a design file (`Name.design.md`, developer mode's ASCII diagram editor).
 pub const DESIGN: &str = "\u{f0561}";
-/// Material Design folder-plus / file-plus: the sidebar's create rows.
+/// Material Design folder-plus / file-plus: the toolbar's create buttons.
 pub const NEW_FOLDER: &str = "\u{f0257}";
 pub const NEW_FILE: &str = "\u{f0224}";
-/// Material vector-polyline-plus: the developer-mode "New design" create row.
+/// Material vector-polyline-plus: the developer-mode "New design" toolbar button.
 pub const NEW_DESIGN: &str = "\u{f1227}";
 /// Octicons sidebar-collapse / sidebar-expand: the file tree toolbar's collapse button (and the expand button
 /// on the collapsed rail). Font Awesome caret-down: the directory switcher's drop-down marker.

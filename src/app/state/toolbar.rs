@@ -1,6 +1,7 @@
 //! The file tree toolbar: the single row at the top of the sidebar (directory switcher + New file / New
 //! folder / [New design] / Collapse) and the directory drop-down it opens.
 use super::*;
+use crate::config::GeneralConfig;
 
 /// One clickable item of the toolbar row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,7 +165,16 @@ impl App {
             ToolbarAction::DirectorySwitcher => self.toggle_dir_dropdown(),
             ToolbarAction::ToggleSidebar => {
                 self.close_dir_dropdown();
-                self.toggle_sidebar_collapsed();
+                if !self.state.sidebar_collapsed && self.is_sidebar_minimized() {
+                    // The rail is showing only because the sidebar was resized very narrow: "expand" restores
+                    // the default width instead of collapsing a rail that is already collapsed.
+                    self.state.config.general.sidebar_width_percent = GeneralConfig::default().sidebar_width_percent;
+                    if let Err(error) = self.state.config.save_to_dir(&self.dependencies.config_dir) {
+                        self.show_error_toast(format!("Could not save the sidebar width: {error}"));
+                    }
+                } else {
+                    self.toggle_sidebar_collapsed();
+                }
             }
             create => {
                 self.close_dir_dropdown();

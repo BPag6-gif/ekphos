@@ -208,9 +208,8 @@ pub struct SidebarItem {
     pub display_name: String,
 }
 
-/// Create buttons drawn side by side on ONE row after the last sidebar item. Each is still its own
-/// selection stop (`selected_sidebar_index == sidebar_items.len() + position`), so up/down reach them;
-/// they run on Enter or click.
+/// What a create button does (drawn on the file tree toolbar row; see `ToolbarAction`). The keyboard reaches the
+/// same dialogs through the create commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarAction {
     NewFolder,
@@ -225,7 +224,7 @@ impl SidebarAction {
     /// The row with developer mode on.
     pub const DEVELOPER: [SidebarAction; 3] = [SidebarAction::NewFolder, SidebarAction::NewFile, SidebarAction::NewDesign];
 
-    /// The create icons shown on the sidebar's action row.
+    /// The create buttons shown on the toolbar.
     pub fn visible(developer_mode: bool) -> &'static [SidebarAction] {
         if developer_mode {
             &Self::DEVELOPER
@@ -233,9 +232,6 @@ impl SidebarAction {
             &Self::ALL
         }
     }
-
-    /// Cells between adjacent action icons on their shared row.
-    pub const GAP: u16 = 1;
 
     pub fn label(self) -> &'static str {
         match self {
