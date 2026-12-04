@@ -242,6 +242,37 @@ pub struct DiagramViewerState {
     pub last_click: Option<(std::time::Instant, u16, u16)>,
     pub help_visible: bool,
     pub frame: Option<(DiagramFrameKey, SlicedProtocol)>,
+    pub text: TextView,
+}
+
+/// Pan state of the Unicode-text diagram shown where bitmaps are unavailable. Cell units.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TextView {
+    /// Set by the renderer each frame: the viewer is showing text, not an image.
+    pub active: bool,
+    pub pan: (usize, usize),
+    /// Size of the laid-out diagram in cells.
+    pub size: (usize, usize),
+}
+
+impl TextView {
+    pub fn pan_by(&mut self, dx: i64, dy: i64, canvas: Rect) {
+        let apply = |value: usize, delta: i64| (value as i64).saturating_add(delta).max(0) as usize;
+        self.pan = (apply(self.pan.0, dx), apply(self.pan.1, dy));
+        self.clamp(canvas);
+    }
+
+    pub fn clamp(&mut self, canvas: Rect) {
+        self.pan = (self.pan.0.min(self.size.0.saturating_sub(usize::from(canvas.width))), self.pan.1.min(self.size.1.saturating_sub(usize::from(canvas.height))));
+    }
+
+    pub fn visible_fraction(&self, canvas: Rect) -> ((f32, f32), (f32, f32)) {
+        let axis = |pan: usize, total: usize, view: u16| {
+            let total = total.max(1) as f32;
+            (pan as f32 / total, ((pan + usize::from(view)) as f32 / total).min(1.0))
+        };
+        (axis(self.pan.0, self.size.0, canvas.width), axis(self.pan.1, self.size.1, canvas.height))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -261,7 +292,7 @@ impl DiagramViewerState {
 
     pub fn new(item_index: usize, source: String) -> Self {
         let kind = crate::diagram::diagram_kind(&source);
-        Self { item_index, source, kind, style: 0, scene: None, scene_key: String::new(), zoom: 1.0, center: (0.0, 0.0), needs_fit: true, canvas: Rect::default(), font_size: (0, 0), drag_origin: None, last_click: None, help_visible: false, frame: None }
+        Self { item_index, source, kind, style: 0, scene: None, scene_key: String::new(), zoom: 1.0, center: (0.0, 0.0), needs_fit: true, canvas: Rect::default(), font_size: (0, 0), drag_origin: None, last_click: None, help_visible: false, frame: None, text: TextView::default() }
     }
 
     pub fn natural_scale(&self) -> f32 {

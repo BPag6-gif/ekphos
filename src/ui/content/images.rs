@@ -233,9 +233,10 @@ fn with_preamble(preamble: &str, latex: String) -> String {
     }
 }
 
-/// True when math cannot be drawn as a legible bitmap: no graphics protocol at all, or
-/// the halfblocks fallback where one cell is two coloured pixels.
-pub(super) fn math_text_fallback(app: &App) -> bool {
+/// True when math and diagrams cannot be drawn as legible bitmaps: no graphics protocol at
+/// all, or the halfblocks fallback where one cell is two coloured pixels. Both are then
+/// shown as Unicode text instead.
+pub(crate) fn graphics_fallback(app: &App) -> bool {
     app.images.picker.as_ref().is_none_or(|picker| picker.protocol_type() == ProtocolType::Halfblocks)
 }
 
@@ -300,7 +301,7 @@ fn prepare_math_text(app: &mut App, math: DocumentMath, preamble: &str, viewport
 pub(super) fn prepare_math(app: &mut App, viewport: Size, render_images: bool) -> (Vec<Option<MathBlockRenderState>>, Vec<Vec<InlineMathRenderState>>) {
     let math = collect_document_math(app);
     let preamble = document_macro_preamble(&math);
-    if math_text_fallback(app) {
+    if graphics_fallback(app) {
         return prepare_math_text(app, math, &preamble, viewport);
     }
     app.images.inline_math_text.clear();

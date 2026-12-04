@@ -561,7 +561,7 @@ fn is_run(text: &str) -> bool {
 }
 
 fn simple_numerator(text: &str) -> bool {
-    is_run(text.strip_prefix('-').unwrap_or(text))
+    is_run(text.strip_prefix(['-', '−']).unwrap_or(text))
 }
 
 fn simple_denominator(text: &str) -> bool {
@@ -1215,7 +1215,11 @@ fn char_atom(character: char) -> Node {
         ')' | ']' => Kind::Close,
         _ => Kind::Ord,
     };
-    let text = if character == '\'' { "′".to_string() } else { character.to_string() };
+    let text = match character {
+        '\'' => "′".to_string(),
+        '-' => "−".to_string(),
+        other => other.to_string(),
+    };
     Node::Atom(text, kind)
 }
 
@@ -1745,28 +1749,13 @@ impl Renderer {
                 }
             }
         };
+        // One row in inline and display alike: a radical overbar on its own row reads as detached.
         let linear = self.linear(body, cx, depth);
-        if !cx.block || is_run(&linear) {
-            if is_run(&linear) {
-                out.text(&format!("{prefix}{linear}"));
-            } else {
-                out.text(&format!("{prefix}({linear})"));
-            }
-            return;
+        if is_run(&linear) {
+            out.text(&format!("{prefix}{linear}"));
+        } else {
+            out.text(&format!("{prefix}({linear})"));
         }
-        let inner = self.render(body, Cx { block: true, compact: false }, depth);
-        let prefix_width = prefix.width();
-        let mut rows = Vec::with_capacity(inner.height() + 1);
-        rows.push(format!("{}{}", " ".repeat(prefix_width), "─".repeat(inner.width)));
-        for (index, row) in inner.rows.iter().enumerate() {
-            let lead = match index.cmp(&inner.base) {
-                std::cmp::Ordering::Equal => prefix.clone(),
-                std::cmp::Ordering::Less => format!("{}│", " ".repeat(prefix_width.saturating_sub(1))),
-                std::cmp::Ordering::Greater => " ".repeat(prefix_width),
-            };
-            rows.push(format!("{lead}{}", pad_row(row, inner.width)));
-        }
-        out.boxed(Bx { rows, width: prefix_width + inner.width, base: inner.base + 1 });
     }
 
     fn emit_grid(&self, grid: &Grid, cx: Cx, out: &mut Out, depth: usize) {
@@ -2002,13 +1991,37 @@ mod tests {
     }
 
     #[test]
-    fn block_quadratic_formula_stacks_the_radical_over_the_bar() {
-        let rows = to_block(r"\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}");
+    fn block_quadratic_formula_keeps_the_radical_on_the_numerator_row() {
+        let rows = to_block(r"x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}");
         let text = rows.join("\n");
-        assert!(text.contains("-b ± √b² - 4ac"), "{text}");
-        assert!(text.contains("2a"), "{text}");
-        assert!(rows.iter().filter(|row| row.contains('─')).count() >= 2, "{text}");
-        assert!(rows.len() <= 5, "{text}");
+        assert_eq!(rows.len(), 3, "numerator, bar and denominator on consecutive rows\n{text}");
+        assert!(rows[0].contains("−b ± √(b² − 4ac)"), "{text}");
+        assert!(rows[1].contains("x =") && rows[1].contains("────"), "{text}");
+        assert!(rows[2].contains("2a"), "{text}");
+        assert!(!text.contains('\u{0305}') && rows.iter().all(|row| !row.trim().is_empty()), "no detached overbar row and no blank row\n{text}");
+        let bare = to_block(r"\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}");
+        assert_eq!(bare.len(), 3, "{bare:?}");
+        assert!(bare[0].contains("−b ± √(b² − 4ac)") && bare[2].contains("2a"), "{bare:?}");
+    }
+
+    #[test]
+    fn radicals_are_single_row_in_inline_and_display() {
+        assert_eq!(to_inline(r"\sqrt{x}"), "√x");
+        assert_eq!(to_inline(r"\sqrt{b^2 - 4ac}"), "√(b² − 4ac)");
+        assert_eq!(to_block(r"\sqrt{x}"), vec!["√x".to_string()]);
+        assert_eq!(to_block(r"\sqrt{b^2 - 4ac}"), vec!["√(b² − 4ac)".to_string()]);
+        assert_eq!(to_block(r"\sqrt[3]{x+1}"), vec!["∛(x + 1)".to_string()]);
+    }
+
+    #[test]
+    fn stacked_fractions_have_no_blank_row_and_use_the_proper_minus() {
+        for source in [r"\frac{a-b}{c-d}", r"\frac{\frac{1}{2}}{3}", r"\frac{\sqrt{x}}{\sqrt{y+1}}", r"\frac{a}{b} - \frac{c}{d}"] {
+            let rows = to_block(source);
+            assert!(rows.iter().all(|row| !row.trim().is_empty()), "blank row inside {source}: {rows:?}");
+        }
+        assert_eq!(to_inline("a - b"), "a − b");
+        assert_eq!(to_inline("-1"), "−1");
+        assert!(!to_block(r"\frac{a-b}{c-d}").join("").contains('-'), "ASCII hyphen-minus must not appear");
     }
 
     #[test]
@@ -2027,7 +2040,7 @@ mod tests {
         assert_eq!(to_block(r"\int_0^1 x\,dx"), vec!["∫₀¹ x dx".to_string()]);
         let rows = to_block(r"\int_{-\infty}^{\infty} f");
         assert_eq!(rows.len(), 3, "{rows:?}");
-        assert!(rows[0].contains('∞') && rows[1].contains('∫') && rows[2].contains("-∞"), "{rows:?}");
+        assert!(rows[0].contains('∞') && rows[1].contains('∫') && rows[2].contains("−∞"), "{rows:?}");
     }
 
     #[test]
