@@ -17,6 +17,8 @@ pub(super) struct MathRaster {
 #[derive(Clone)]
 pub(super) enum MathBlockRenderState {
     Ready { image_key: String, size: Size, raster: MathRaster },
+    /// Unicode rendering for terminals without a graphics protocol.
+    Text { rows: std::sync::Arc<Vec<String>> },
     Pending { height: u16 },
     Failed { height: u16 },
     Unsupported { height: u16 },
@@ -25,6 +27,8 @@ pub(super) enum MathBlockRenderState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum InlineMathRenderState {
     Ready { image_key: String, size: Size, text_row: u16, raster: MathRaster },
+    /// Unicode rendering that flows as ordinary styled text.
+    Text(std::sync::Arc<str>),
     Pending,
     Failed,
     Unsupported,
@@ -40,6 +44,7 @@ impl MathBlockRenderState {
     pub(super) fn height(&self) -> u16 {
         match self {
             Self::Ready { size, .. } => size.height.saturating_add(2),
+            Self::Text { rows } => u16::try_from(rows.len()).unwrap_or(u16::MAX).saturating_add(2),
             Self::Pending { height } | Self::Failed { height } | Self::Unsupported { height } => *height,
         }
     }
@@ -109,6 +114,9 @@ fn inline_math_state_key(item_index: usize, expression_index: usize, text_row: u
 }
 
 pub(super) fn cached_inline_math_state(app: &App, item_index: usize, expression_index: usize) -> InlineMathRenderState {
+    if let Some(text) = app.images.inline_math_text.get(&item_index).and_then(|texts| texts.get(expression_index)) {
+        return InlineMathRenderState::Text(text.clone());
+    }
     let prefix = inline_math_state_prefix(item_index, expression_index);
     app.images
         .image_states
@@ -225,9 +233,77 @@ fn with_preamble(preamble: &str, latex: String) -> String {
     }
 }
 
+/// True when math cannot be drawn as a legible bitmap: no graphics protocol at all, or
+/// the halfblocks fallback where one cell is two coloured pixels.
+pub(super) fn math_text_fallback(app: &App) -> bool {
+    app.images.picker.as_ref().is_none_or(|picker| picker.protocol_type() == ProtocolType::Halfblocks)
+}
+
+fn math_text_key(preamble_hash: u64, latex: &str, block: bool) -> (u64, bool) {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    preamble_hash.hash(&mut hasher);
+    latex.hash(&mut hasher);
+    (hasher.finish(), block)
+}
+
+fn cached_math_text(app: &mut App, preamble: &str, preamble_hash: u64, latex: &str, block: bool) -> std::sync::Arc<Vec<String>> {
+    const CACHE_LIMIT: usize = 1024;
+    let key = math_text_key(preamble_hash, latex, block);
+    if let Some(hit) = app.images.math_text_cache.get(&key) {
+        return hit.clone();
+    }
+    if app.images.math_text_cache.len() >= CACHE_LIMIT {
+        app.images.math_text_cache.clear();
+    }
+    let source = with_preamble(preamble, latex.to_string());
+    let rows = if block { crate::core::latex_unicode::to_block(&source) } else { vec![crate::core::latex_unicode::to_inline(&source)] };
+    let rows = std::sync::Arc::new(rows);
+    app.images.math_text_cache.insert(key, rows.clone());
+    rows
+}
+
+fn prepare_math_text(app: &mut App, math: DocumentMath, preamble: &str, viewport: Size) -> (Vec<Option<MathBlockRenderState>>, Vec<Vec<InlineMathRenderState>>) {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    preamble.hash(&mut hasher);
+    let preamble_hash = hasher.finish();
+    let mut blocks = vec![None; app.document.content_items.len()];
+    let mut inline = vec![Vec::new(); app.document.content_items.len()];
+    app.images.inline_math_text.clear();
+    let max_rows = usize::from(viewport.height.saturating_sub(2).max(1));
+    for (item_index, latex, offset) in math.blocks {
+        let available_width = usize::from(viewport.width.saturating_sub(6).saturating_sub(offset).max(1));
+        let mut rows = cached_math_text(app, preamble, preamble_hash, &latex, true);
+        if rows.iter().any(|row| crate::core::latex_unicode::display_width(row) > available_width) {
+            let flat = cached_math_text(app, preamble, preamble_hash, &latex, false);
+            rows = std::sync::Arc::new(crate::core::latex_unicode::wrap_text(&flat[0], available_width));
+        }
+        if rows.len() > max_rows {
+            rows = std::sync::Arc::new(rows[..max_rows].to_vec());
+        }
+        blocks[item_index] = Some(MathBlockRenderState::Text { rows });
+    }
+    for (item_index, expressions) in math.inline {
+        let mut texts = Vec::with_capacity(expressions.len());
+        for (latex, _) in expressions {
+            let rows = cached_math_text(app, preamble, preamble_hash, &latex, false);
+            let text: std::sync::Arc<str> = std::sync::Arc::from(rows[0].as_str());
+            inline[item_index].push(InlineMathRenderState::Text(text.clone()));
+            texts.push(text);
+        }
+        app.images.inline_math_text.insert(item_index, texts);
+    }
+    (blocks, inline)
+}
+
 pub(super) fn prepare_math(app: &mut App, viewport: Size, render_images: bool) -> (Vec<Option<MathBlockRenderState>>, Vec<Vec<InlineMathRenderState>>) {
     let math = collect_document_math(app);
     let preamble = document_macro_preamble(&math);
+    if math_text_fallback(app) {
+        return prepare_math_text(app, math, &preamble, viewport);
+    }
+    app.images.inline_math_text.clear();
     let mut blocks = vec![None; app.document.content_items.len()];
     let mut inline = vec![Vec::new(); app.document.content_items.len()];
     let fallback_color = app.state.theme.foreground;
@@ -334,6 +410,22 @@ pub(super) fn render_math_block(f: &mut Frame, app: &mut App, view: MathBlockVie
     }
     let content_area = Rect { x: body_x, width: body_width, ..area };
     match view.state {
+        MathBlockRenderState::Text { rows } => {
+            let width = rows.iter().map(|row| crate::core::latex_unicode::display_width(row)).max().unwrap_or(0);
+            let width = u16::try_from(width).unwrap_or(u16::MAX).min(body_width);
+            let x = body_x.saturating_add(body_width.saturating_sub(width) / 2);
+            let style = Style::default().fg(app.state.theme.content.code);
+            for (index, row) in rows.iter().enumerate() {
+                let row_area = Rect { x, y: area.y.saturating_add(1).saturating_add(u16::try_from(index).unwrap_or(u16::MAX)), width, height: 1 };
+                if row_area.bottom() > area.bottom() {
+                    break;
+                }
+                let row_area = row_area.intersection(view.viewport);
+                if row_area.width > 0 && row_area.height > 0 {
+                    f.render_widget(Paragraph::new(Span::styled(row.as_str(), style)), row_area);
+                }
+            }
+        }
         MathBlockRenderState::Ready { image_key, size, raster } => {
             let image_area = Rect { x: body_x.saturating_add(body_width.saturating_sub(size.width) / 2), y: area.y.saturating_add(1), width: size.width.min(body_width), height: size.height.min(area.height.saturating_sub(1)) }.intersection(view.viewport);
             if image_area.width > 0 && image_area.height > 0 {
@@ -459,5 +551,5 @@ pub(super) fn inline_prose_text(text: &str, theme: &Theme) -> String {
 }
 
 pub(super) fn inline_prose_text_with_math(text: &str, theme: &Theme, math_states: &[InlineMathRenderState]) -> String {
-    parse_inline_formatting_with_math::<fn(&str) -> bool>(text, theme, None, None, math_states).iter().map(|span| span.content.as_ref()).collect::<String>().trim().to_string()
+    parse_inline_formatting_with_math::<fn(&str) -> bool>(text, theme, None, None, math_states).iter().map(|span| span.content.as_ref()).collect::<String>().replace(INLINE_MATH_TEXT_MARKER, "").trim().to_string()
 }

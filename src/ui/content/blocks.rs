@@ -401,6 +401,9 @@ pub(super) fn extract_inline_math_placements<'a>(lines: Vec<Line<'a>>, states: &
     let mut placements = Vec::new();
     let mut expanded_lines = Vec::with_capacity(usize::from(inline_math_visual_height(&lines, states)));
     for mut line in lines {
+        for span in line.spans.iter_mut().filter(|span| is_inline_math_text(span.content.as_ref())) {
+            span.content = span.content.trim_start_matches(INLINE_MATH_TEXT_MARKER).to_string().into();
+        }
         let (expressions, above, below) = line_inline_math(&line, &mut ready);
         let mut math_spans = line.spans.iter_mut().filter(|span| is_inline_math_placeholder(span.content.as_ref()));
         let group_y = area.y.saturating_add(u16::try_from(expanded_lines.len()).unwrap_or(u16::MAX));

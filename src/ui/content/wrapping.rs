@@ -256,12 +256,12 @@ fn inline_math_states_for_click(app: &App, item_index: usize, source: &str) -> V
 
 fn inline_math_column_adjustments(spans: &[Span<'_>], source: &str, states: &[InlineMathRenderState]) -> Vec<(usize, usize, usize)> {
     let expressions = crate::core::markdown::inline_math(source);
-    let mut ready_expressions = expressions.iter().zip(states).filter_map(|(expression, state)| matches!(state, InlineMathRenderState::Ready { .. }).then_some(expression));
+    let mut ready_expressions = expressions.iter().zip(states).filter_map(|(expression, state)| matches!(state, InlineMathRenderState::Ready { .. } | InlineMathRenderState::Text(_)).then_some(expression));
     let mut column = 0usize;
     let mut adjustments = Vec::new();
     for span in spans {
         let width = display_width(span.content.as_ref());
-        if is_inline_math_placeholder(span.content.as_ref()) {
+        if is_inline_math_placeholder(span.content.as_ref()) || is_inline_math_text(span.content.as_ref()) {
             if let Some(expression) = ready_expressions.next() {
                 adjustments.push((column, column.saturating_add(width), display_width(expression.source)));
             }

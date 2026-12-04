@@ -167,7 +167,7 @@ fn keyboard_navigation_keeps_the_cursor_item_fully_visible() {
 }
 
 #[test]
-fn a_partly_scrolled_off_math_block_keeps_its_image_shifted_up() {
+fn a_partly_scrolled_off_math_block_shifts_up_one_row_per_notch() {
     let note = "$$\n\\frac{a}{b} + \\frac{c}{d} + \\sqrt{x}\n$$\n\nafter\n\n".to_string() + &(0..30).map(|i| format!("Line {i}\n\n")).collect::<String>();
     let id = NEXT_ROOT.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!("ekphos-scroll-math-{}-{id}", std::process::id()));
@@ -194,16 +194,17 @@ fn a_partly_scrolled_off_math_block_keeps_its_image_shifted_up() {
         std::thread::yield_now();
     }
     fixture.draw();
+    // Halfblocks terminals draw math as Unicode text; its rows must slide up one per notch.
     let painted = |fixture: &ScrollApp| {
         let area = fixture.app.state.content_area;
         let buffer = fixture.terminal.backend().buffer();
-        (area.y..area.bottom()).map(|y| (area.x + 2..area.right() - 2).filter(|&x| matches!(buffer[(x, y)].symbol(), "▀" | "▄" | "█")).count()).collect::<Vec<_>>()
+        (area.y..area.bottom()).map(|y| (area.x + 2..area.right() - 2).map(|x| buffer[(x, y)].symbol()).collect::<String>().trim_end().to_string()).collect::<Vec<_>>()
     };
     let before = painted(&fixture);
-    assert!(before.iter().sum::<usize>() > 0, "math image not painted: {before:?}");
-    let first_painted = before.iter().position(|count| *count > 0).unwrap();
+    assert!(before.iter().any(|row| row.contains('√')), "math not painted: {before:?}");
+    let first_painted = before.iter().position(|row| !row.trim().is_empty()).unwrap();
     fixture.wheel(true, 1);
     assert_eq!(fixture.app.state.content_top_clip, 1);
     let after = painted(&fixture);
-    assert_eq!(after[..before.len() - 1], before[1..], "the math image must shift up with the block, not vanish or stay: {before:?} vs {after:?} (first painted row {first_painted})");
+    assert_eq!(after[..before.len() - 1], before[1..], "the math must shift up with the block, not vanish or stay: {before:?} vs {after:?} (first painted row {first_painted})");
 }
