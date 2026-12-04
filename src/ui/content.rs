@@ -6,6 +6,7 @@ use ratatui::{
     Frame,
 };
 use ratatui_image::{
+    picker::ProtocolType,
     sliced::{SignedPosition, SlicedImage, SlicedProtocol},
     Resize,
 };

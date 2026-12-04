@@ -3,6 +3,8 @@ use super::*;
 pub(super) use crate::text::calc_formatting_shrinkage;
 
 pub(super) const INLINE_MATH_MARKER: char = '\u{2063}';
+/// Zero-width prefix on spans that carry Unicode math text; stripped before drawing.
+pub(super) const INLINE_MATH_TEXT_MARKER: char = '\u{2064}';
 
 pub(super) fn parse_inline_formatting<'a, F>(text: &'a str, theme: &Theme, selected_link: Option<usize>, wiki_link_validator: Option<F>) -> Vec<Span<'a>>
 where
@@ -47,6 +49,8 @@ where
                 }
                 if let Some(InlineMathRenderState::Ready { size, .. }) = math_states.get(math_index) {
                     spans.push(Span::styled(inline_math_placeholder(size.width), Style::default().fg(content_theme.text)));
+                } else if let Some(InlineMathRenderState::Text(text)) = math_states.get(math_index) {
+                    spans.push(Span::styled(format!("{INLINE_MATH_TEXT_MARKER}{text}"), Style::default().fg(content_theme.code)));
                 } else {
                     spans.push(Span::styled(math.source, Style::default().fg(theme.secondary).add_modifier(Modifier::ITALIC)));
                 }
@@ -314,6 +318,10 @@ pub(super) fn is_inline_math_placeholder(text: &str) -> bool {
     text.starts_with(INLINE_MATH_MARKER)
 }
 
+pub(super) fn is_inline_math_text(text: &str) -> bool {
+    text.starts_with(INLINE_MATH_TEXT_MARKER)
+}
+
 pub(super) fn inline_math_layout_source(text: &str, states: &[InlineMathRenderState]) -> String {
     if states.is_empty() {
         return text.to_string();
@@ -324,6 +332,8 @@ pub(super) fn inline_math_layout_source(text: &str, states: &[InlineMathRenderSt
         result.push_str(&text[previous_end..expression.range.start]);
         if let Some(InlineMathRenderState::Ready { size, .. }) = states.get(index) {
             result.push_str(&"□".repeat(usize::from(size.width.max(1))));
+        } else if let Some(InlineMathRenderState::Text(text)) = states.get(index) {
+            result.push_str(text);
         } else {
             result.push_str(expression.source);
         }

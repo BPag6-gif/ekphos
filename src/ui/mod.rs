@@ -177,12 +177,18 @@ mod tests {
     use image::{Rgba, RgbaImage};
     use ratatui::layout::Rect;
     use ratatui::{backend::TestBackend, Terminal};
-    use ratatui_image::picker::Picker;
+    use ratatui_image::picker::{Picker, ProtocolType};
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, Instant};
     use unicode_width::UnicodeWidthStr;
+    /// A picker whose protocol is not halfblocks, so math takes the bitmap path.
+    fn bitmap_picker() -> Picker {
+        let mut picker = Picker::halfblocks();
+        picker.set_protocol_type(ProtocolType::Kitty);
+        picker
+    }
     static NEXT_GOLDEN_ROOT: AtomicU64 = AtomicU64::new(0);
     pub(super) struct GoldenApp {
         pub(super) app: App,
@@ -772,10 +778,18 @@ mod tests {
         terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
         let fallback = terminal.backend().buffer();
         let fallback_symbols = (0..fallback.area.height).flat_map(|y| (0..fallback.area.width).map(move |x| fallback[(x, y)].symbol())).collect::<String>();
-        assert!(fallback_symbols.contains('∑'), "{fallback_symbols}");
-        assert!(fallback_symbols.contains("\\frac"), "{fallback_symbols}");
+        assert!(fallback_symbols.contains("E = mc²"), "{fallback_symbols}");
+        assert!(fallback_symbols.contains("√b² - 4ac"), "{fallback_symbols}");
+        assert!(!fallback_symbols.contains("\\frac"), "{fallback_symbols}");
+        assert!(fixture.app.images.image_states.is_empty());
 
         fixture.app.images.picker = Some(Picker::halfblocks());
+        terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
+        assert!(fixture.app.images.image_states.is_empty(), "halfblocks must not draw math bitmaps");
+        assert!(!fixture.app.image_has_background_work());
+        assert!(screen_text(&terminal).contains("E = mc²"));
+
+        fixture.app.images.picker = Some(bitmap_picker());
         terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while fixture.app.image_has_background_work() && Instant::now() < deadline {
@@ -808,6 +822,108 @@ mod tests {
             }
         }
         terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
+    }
+
+    #[test]
+    #[ignore = "writes a render dump of the demo note to $EKPHOS_RENDER_DUMP"]
+    fn dump_demo_note_render_with_halfblocks() {
+        let Ok(out) = std::env::var("EKPHOS_RENDER_DUMP") else { return };
+        let note = fs::read_to_string(std::env::var("EKPHOS_DEMO_NOTE").unwrap()).unwrap();
+        let mut fixture = GoldenApp::with_content(&note);
+        fixture.app.images.picker = Some(Picker::halfblocks());
+        let mut terminal = Terminal::new(TestBackend::new(110, 90)).unwrap();
+        settle_images(&mut fixture, &mut terminal);
+        fs::write(out, screen_text(&terminal)).unwrap();
+    }
+
+    fn settled_screen(content: &str, picker: Option<Picker>, size: (u16, u16)) -> (GoldenApp, Terminal<TestBackend>, String) {
+        let mut fixture = GoldenApp::with_content(content);
+        fixture.app.images.picker = picker;
+        let mut terminal = Terminal::new(TestBackend::new(size.0, size.1)).unwrap();
+        settle_images(&mut fixture, &mut terminal);
+        let screen = screen_text(&terminal);
+        (fixture, terminal, screen)
+    }
+
+    #[test]
+    fn halfblocks_math_is_drawn_as_unicode_text_without_bitmaps() {
+        let note = "# Math\n\nEnergy $E = mc^2$ and \\(\\displaystyle \\sum_{i=1}^n i\\) inline.\n\n$$\n\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n$$\n\nafter\n";
+        let (fixture, _terminal, screen) = settled_screen(note, Some(Picker::halfblocks()), (100, 30));
+        assert!(screen.contains("Energy E = mc² and ∑ᵢ₌₁ⁿ i inline."), "{screen}");
+        assert!(screen.contains("-b ± √b² - 4ac"), "{screen}");
+        assert!(screen.contains("2a"), "{screen}");
+        assert!(!screen.contains('\u{2063}') && !screen.contains('\u{2064}'), "marker characters must never reach the screen");
+        assert!(!screen.contains("Rendering equation") && !screen.contains("\\frac"), "{screen}");
+        assert!(fixture.app.images.image_states.is_empty(), "no math bitmap may be placed on halfblocks");
+        assert!(!fixture.app.image_has_background_work(), "no math render job may be requested on halfblocks");
+
+        let (fixture, _terminal, no_picker) = settled_screen(note, None, (100, 30));
+        assert!(no_picker.contains("-b ± √b² - 4ac") && fixture.app.images.image_states.is_empty());
+    }
+
+    #[test]
+    fn kitty_math_still_requests_bitmaps_not_text() {
+        let (fixture, _terminal, screen) = settled_screen("# Math\n\nEnergy $E = mc^2$ here.\n\n$$\n\\frac{a}{b}\n$$\n", Some(bitmap_picker()), (100, 30));
+        assert!(fixture.app.images.image_states.keys().any(|key| key.starts_with("math:block:")));
+        assert!(fixture.app.images.image_states.keys().any(|key| key.starts_with("math:inline:")));
+        assert!(!screen.contains("E = mc²"), "{screen}");
+    }
+
+    #[test]
+    fn display_math_text_is_centered_with_the_cursor_marker_and_exact_height() {
+        let note = "# Math\n\n$$\n\\frac{a}{b}\n$$\n\nafter\n";
+        let mut fixture = GoldenApp::with_content(note);
+        fixture.app.images.picker = Some(Picker::halfblocks());
+        fixture.app.state.focus = crate::app::Focus::Content;
+        let block = fixture.app.document.content_items.iter().position(|item| matches!(item, crate::app::ContentItem::MathBlock { .. })).unwrap();
+        fixture.app.document.content_cursor = block;
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
+        let screen = screen_text(&terminal);
+        let rows: Vec<&str> = screen.lines().collect();
+        let bar = rows.iter().position(|row| row.contains("   ──")).unwrap();
+        assert!(rows[bar - 1].contains('a') && rows[bar + 1].contains('b'), "{screen}");
+        assert!(rows[bar - 2].contains('▶'), "cursor indicator sits on the block's first row\n{screen}");
+        let (_, item_rect) = fixture.app.state.content_item_rects.iter().find(|(index, _)| *index == block).copied().unwrap();
+        assert_eq!(item_rect.height, 5, "three layout rows plus one padding row above and below");
+        let after = rows.iter().position(|row| row.contains("after")).unwrap();
+        assert_eq!(after, bar + 1 + 1 + 1 + 1, "denominator, padding, the blank source line, then the next paragraph\n{screen}");
+        let middle = rows[bar].chars().position(|character| character == '─').unwrap();
+        let panel_inner_left = rows[bar].chars().position(|character| character == '│').unwrap_or(0);
+        assert!(middle > panel_inner_left + 20, "the stacked fraction is centred in the content pane\n{screen}");
+    }
+
+    #[test]
+    fn wrapped_prose_with_text_math_reserves_exactly_the_rows_it_draws() {
+        let note = "# W\n\nalpha beta gamma $x^2 + y^2 = z^2$ delta epsilon zeta $\\frac{a+b}{c}$ eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau.\n\ntail\n";
+        for width in [40u16, 60, 100] {
+            let (_, _, screen) = settled_screen(note, Some(Picker::halfblocks()), (width, 24));
+            let rows: Vec<&str> = screen.lines().collect();
+            let last = rows.iter().position(|row| row.contains("tau.")).unwrap_or_else(|| panic!("width {width}\n{screen}"));
+            let tail = rows.iter().position(|row| row.contains("tail")).unwrap();
+            assert_eq!(tail, last + 2, "one blank row between the wrapped paragraph and the next item at width {width}\n{screen}");
+            let prose = rows[2..=last].iter().map(|row| row.split('│').nth(3).unwrap_or("").trim().to_string()).collect::<Vec<_>>().join(" ");
+            if width == 100 {
+                assert!(prose.contains("x² + y² = z²") && prose.contains("(a + b)/c"), "{prose}");
+            }
+            assert!(!screen.contains('\u{2063}') && !screen.contains('\u{2064}'));
+        }
+    }
+
+    #[test]
+    fn text_math_uses_macros_defined_in_other_blocks_and_keeps_following_links_clickable() {
+        let note = "# Macros\n\n$$\n\\newcommand{\\R}{\\mathbb{R}}\n$$\n\nLet $x \\in \\R$ then $\\frac{a}{b}$ [docs](https://example.test) after.\n";
+        let mut fixture = GoldenApp::with_content(note);
+        fixture.app.images.picker = Some(Picker::halfblocks());
+        let mut terminal = Terminal::new(TestBackend::new(100, 16)).unwrap();
+        terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(screen.contains("Let x ∈ ℝ then a/b docs after."), "{screen}");
+        let item_index = fixture.app.document.content_items.iter().position(|item| item.source_line() == 6).unwrap();
+        let item_area = fixture.app.state.content_item_rects.iter().find_map(|(index, rect)| (*index == item_index).then_some(*rect)).unwrap();
+        let link_x = item_area.x + 2 + "Let x ∈ ℝ then a/b ".width() as u16 + 1;
+        let rendered_col = content_item_click_col(&fixture.app, item_index, item_area, link_x, item_area.y).unwrap();
+        assert_eq!(fixture.app.find_clicked_link_at_col(item_index, rendered_col).as_deref(), Some("https://example.test"));
     }
 
     fn screen_text(terminal: &Terminal<TestBackend>) -> String {
@@ -853,7 +969,7 @@ mod tests {
         if let Some(note) = fixture.app.vault.notes.first_mut() {
             note.file_path = Some(note_path.clone());
         }
-        fixture.app.images.picker = Some(Picker::halfblocks());
+        fixture.app.images.picker = Some(bitmap_picker());
         let mut terminal = Terminal::new(TestBackend::new(100, 60)).unwrap();
         settle_images(&mut fixture, &mut terminal);
         let item_index = |app: &App, matches: fn(&crate::app::ContentItem) -> bool| app.document.content_items.iter().position(matches).unwrap();
@@ -943,7 +1059,7 @@ mod tests {
             content.push_str(&format!("$$\n{}\n$$\n\n", equation.replace("INDEX", &index.to_string())));
         }
         let mut fixture = GoldenApp::with_content(&content);
-        fixture.app.images.picker = Some(Picker::halfblocks());
+        fixture.app.images.picker = Some(bitmap_picker());
         let backend = TestBackend::new(100, 40);
         let mut terminal = Terminal::new(backend).unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -971,7 +1087,7 @@ mod tests {
     #[test]
     fn links_after_rendered_inline_math_keep_their_click_target() {
         let mut fixture = GoldenApp::with_content("# Math link\n\nBefore $\\frac{a}{b}$ [docs](https://example.test) after.\n");
-        fixture.app.images.picker = Some(Picker::halfblocks());
+        fixture.app.images.picker = Some(bitmap_picker());
         let backend = TestBackend::new(100, 16);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();

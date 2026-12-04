@@ -932,11 +932,17 @@ pub struct ImageService {
     pub image_states: HashMap<String, ImageState>,
     pub(crate) render_epoch: u64,
     pub(crate) protocol_bytes: usize,
+    /// Unicode renderings of LaTeX, keyed by (preamble + source hash, is_block). Only
+    /// used when no real graphics protocol is available.
+    pub(crate) math_text_cache: HashMap<(u64, bool), std::sync::Arc<Vec<String>>>,
+    /// Per content item, the Unicode text shown for each inline expression in the last
+    /// frame; click mapping reads this so it sees exactly what was drawn.
+    pub(crate) inline_math_text: HashMap<usize, Vec<std::sync::Arc<str>>>,
 }
 
 impl ImageService {
     pub(crate) fn new(worker: ImageWorkerService, picker: Option<Picker>) -> Self {
-        Self { worker, picker, image_states: HashMap::new(), render_epoch: 0, protocol_bytes: 0 }
+        Self { worker, picker, image_states: HashMap::new(), render_epoch: 0, protocol_bytes: 0, math_text_cache: HashMap::new(), inline_math_text: HashMap::new() }
     }
 }
 
