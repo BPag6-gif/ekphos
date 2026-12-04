@@ -279,6 +279,7 @@ impl AppBuilder {
                 changelog_scroll: 0,
                 changelog_links: Vec::new(),
                 theme_picker: None,
+                footer: FooterState::default(),
                 editor_mode_selected: EditingMode::Standard,
                 diagram_viewer: None,
             },
@@ -300,6 +301,8 @@ mod attachments;
 mod diagrams;
 mod document;
 mod editing;
+mod footer;
+pub use footer::*;
 mod graph_state;
 mod lifecycle;
 mod links;

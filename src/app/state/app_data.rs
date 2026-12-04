@@ -1064,6 +1064,7 @@ pub struct UiState {
     pub changelog_scroll: usize,
     pub changelog_links: Vec<(Rect, String)>,
     pub theme_picker: Option<ThemePicker>,
+    pub footer: FooterState,
     pub editor_mode_selected: EditingMode,
     pub diagram_viewer: Option<Box<DiagramViewerState>>,
 }

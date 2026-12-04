@@ -63,7 +63,8 @@ pub fn render_theme_picker(f: &mut Frame, view: ThemePickerView<'_>) -> Option<u
     for (row, entry) in picker.themes.iter().enumerate().skip(scroll).take(visible) {
         let is_sel = row == selected;
         let marker = if is_sel { "▶ " } else { "  " };
-        let tag = if entry.bundled { "official" } else { "custom" };
+        let from_ratatui = crate::palette_themes::parse_name(&entry.name).is_some();
+        let tag = if from_ratatui { "ratatui" } else if entry.bundled { "official" } else { "custom" };
         let used = marker.chars().count() + entry.name.chars().count() + tag.chars().count();
         let gap = inner_w.saturating_sub(used).max(1);
         let name_style = if is_sel { Style::default().fg(theme.dialog.title).add_modifier(Modifier::BOLD) } else { Style::default().fg(theme.dialog.text) };

@@ -10,7 +10,14 @@ use crate::app::{App, BlockInsertMode, Focus, Mode};
 use crate::config::EditingMode;
 use crate::vim::VimMode;
 
-pub fn render_status_bar(f: &mut Frame, app: &App, area: Rect) {
+/// Draws the status row: footer buttons at the left, then the status line. Returns the button rects.
+pub fn render_status_bar(f: &mut Frame, app: &App, row: Rect) -> [Rect; 3] {
+    let (area, buttons) = super::footer::render_footer_buttons(f, app, row);
+    render_status_line(f, app, area);
+    buttons
+}
+
+fn render_status_line(f: &mut Frame, app: &App, area: Rect) {
     const ZEN_MAX_WIDTH: u16 = 95;
     let theme = &app.state.theme;
     let word_count = match app.editor.mode {

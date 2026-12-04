@@ -59,6 +59,7 @@ const HELP_SECTIONS: &[HelpSection] = &[
             HelpEntry { commands: &[AppCommand::OpenQuickSearch], description: "Search notes" },
             HelpEntry { commands: &[AppCommand::FindInBuffer], description: "Find in note" },
             HelpEntry { commands: &[AppCommand::OpenThemeSelector], description: "Select theme and style" },
+            HelpEntry { commands: &[AppCommand::OpenSettingsMenu], description: "Open settings menu" },
             HelpEntry { commands: &[AppCommand::OpenGraph], description: "Open graph view" },
             HelpEntry { commands: &[AppCommand::OpenTaskView], description: "Open task view" },
             HelpEntry { commands: &[AppCommand::OpenJournal], description: "Open today's journal" },

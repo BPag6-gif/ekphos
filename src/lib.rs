@@ -15,6 +15,7 @@ pub mod highlight;
 pub mod highlight_worker;
 pub(crate) mod image_service;
 pub mod keybindings;
+pub mod palette_themes;
 pub mod panel;
 pub mod release;
 pub mod search;

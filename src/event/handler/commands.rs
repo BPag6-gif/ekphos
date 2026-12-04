@@ -329,6 +329,7 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         }
         AppCommand::OpenQuickSearch => app.open_search_picker(),
         AppCommand::OpenThemeSelector => app.open_theme_selector(),
+        AppCommand::OpenSettingsMenu => app.open_settings_menu(),
         AppCommand::OpenJournal => app.open_or_create_journal(),
         AppCommand::MoveDown => match app.state.focus {
             Focus::Sidebar => app.next_sidebar_item(),

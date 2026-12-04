@@ -7,6 +7,9 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
     }
     let mouse_x = mouse.column;
     let mouse_y = mouse.row;
+    if app.state.footer.settings_menu.is_some() && handle_footer_mouse(app, mouse) {
+        return;
+    }
     if let ContextMenuState::Open { x, y, selected_index: _ } = app.editor.context_menu_state {
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
@@ -60,6 +63,9 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
             app.close_search_picker();
             return;
         }
+        return;
+    }
+    if handle_footer_mouse(app, mouse) {
         return;
     }
     if app.state.dialog == DialogState::None && !app.state.show_welcome && app.state.show_changelog {

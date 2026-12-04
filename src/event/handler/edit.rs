@@ -1,9 +1,13 @@
 use super::*;
 
 pub(super) fn handle_edit_mode(app: &mut App, key: crossterm::event::KeyEvent) {
-    match app.state.keymap.resolve(key, |command| command == AppCommand::ToggleEditorMode) {
+    match app.state.keymap.resolve(key, |command| matches!(command, AppCommand::ToggleEditorMode | AppCommand::OpenSettingsMenu)) {
         KeyResolution::Command(AppCommand::ToggleEditorMode) => {
             switch_editing_mode(app);
+            return;
+        }
+        KeyResolution::Command(AppCommand::OpenSettingsMenu) => {
+            app.open_settings_menu();
             return;
         }
         KeyResolution::Pending => return,

@@ -35,6 +35,10 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         handle_keybinding_warning(app, key);
         return Ok(false);
     }
+    if app.state.footer.settings_menu.is_some() {
+        handle_settings_menu_key(app, key);
+        return Ok(false);
+    }
     match app.state.dialog {
         DialogState::Onboarding => {
             app.state.keymap.reset_pending();

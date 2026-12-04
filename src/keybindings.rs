@@ -23,6 +23,7 @@ pub enum AppCommand {
     OpenGraph,
     OpenTaskView,
     OpenThemeSelector,
+    OpenSettingsMenu,
     OpenJournal,
     HistoryBack,
     HistoryForward,
@@ -65,7 +66,7 @@ pub enum AppCommand {
 }
 
 impl AppCommand {
-    pub const ALL: [Self; 56] = [
+    pub const ALL: [Self; 57] = [
         Self::Quit,
         Self::FocusNext,
         Self::FocusPrevious,
@@ -83,6 +84,7 @@ impl AppCommand {
         Self::OpenGraph,
         Self::OpenTaskView,
         Self::OpenThemeSelector,
+        Self::OpenSettingsMenu,
         Self::OpenJournal,
         Self::HistoryBack,
         Self::HistoryForward,
@@ -143,6 +145,7 @@ impl AppCommand {
             Self::OpenGraph => "open_graph",
             Self::OpenTaskView => "open_task_view",
             Self::OpenThemeSelector => "open_theme_selector",
+            Self::OpenSettingsMenu => "open_settings_menu",
             Self::OpenJournal => "open_journal",
             Self::HistoryBack => "history_back",
             Self::HistoryForward => "history_forward",
@@ -210,6 +213,7 @@ impl AppCommand {
             Self::OpenGraph => &["ctrl+g"],
             Self::OpenTaskView => &["ctrl+y"],
             Self::OpenThemeSelector => &["ctrl+t"],
+            Self::OpenSettingsMenu => &["f4"],
             Self::OpenJournal => &["t"],
             Self::HistoryBack => &["-"],
             Self::HistoryForward => &["="],
@@ -256,7 +260,7 @@ impl AppCommand {
         const MAIN: u8 = 1;
         const EDITOR: u8 = 2;
         match self {
-            Self::ToggleEditorMode => MAIN | EDITOR,
+            Self::ToggleEditorMode | Self::OpenSettingsMenu => MAIN | EDITOR,
             Self::InsertTask | Self::ToggleEditorFold => EDITOR,
             _ => MAIN,
         }

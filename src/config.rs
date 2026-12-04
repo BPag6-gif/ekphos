@@ -858,7 +858,7 @@ impl ThemeFile {
     }
     /// List every selectable theme: the official bundled themes first (in their
     /// canonical order), then any user themes from `~/.config/ekphos/themes/`
-    /// sorted alphabetically. Names are de-duplicated so a user copy of a
+    /// sorted alphabetically. The ratatui-themes entries (`ratatui-<slug>`) follow the bundled ones. Names are de-duplicated so a user copy of a
     /// bundled theme (e.g. the `ekphos-dawn.toml` written on first launch) is
     /// only listed once, as an official theme.
     pub fn list_available() -> Vec<ThemeEntry> {
@@ -870,6 +870,12 @@ impl ThemeFile {
         for name in BUNDLED_THEMES {
             if seen.insert((*name).to_string()) {
                 entries.push(ThemeEntry { name: (*name).to_string(), bundled: true });
+            }
+        }
+        for name in crate::palette_themes::all() {
+            let name = crate::palette_themes::theme_name(*name);
+            if seen.insert(name.clone()) {
+                entries.push(ThemeEntry { name, bundled: true });
             }
         }
         if let Ok(read_dir) = fs::read_dir(user_themes_dir) {
@@ -1092,12 +1098,18 @@ impl Theme {
         SyntaxThemeRequest::Auto { background: self.content.code_background, preferred }
     }
     pub fn from_name(name: &str) -> Self {
+        if let Some(theme) = crate::palette_themes::theme_by_name(name) {
+            return theme;
+        }
         if let Some(theme_file) = ThemeFile::load_by_name(name) {
             return Self::from_file(&theme_file);
         }
         Self::from_file(&ThemeFile::default())
     }
     pub fn from_name_in(name: &str, themes_dir: &std::path::Path) -> Self {
+        if let Some(theme) = crate::palette_themes::theme_by_name(name) {
+            return theme;
+        }
         if let Some(theme_file) = ThemeFile::load_by_name_in(name, themes_dir) {
             return Self::from_file(&theme_file);
         }

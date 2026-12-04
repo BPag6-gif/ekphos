@@ -6,6 +6,7 @@ mod diagram_viewer;
 mod dialogs;
 mod editor;
 mod file_picker;
+pub mod footer;
 mod graph_view;
 mod outline;
 mod panel;
@@ -92,7 +93,7 @@ pub fn render(f: &mut Frame, app: &mut App) {
     app.state.outline_area = outline.area;
     app.document.outline_scroll_anchor = outline.state.selected();
     app.document.outline_state = outline.state;
-    render_status_bar(f, app, vertical_chunks[1]);
+    app.state.footer.button_rects = render_status_bar(f, app, vertical_chunks[1]);
     match app.state.dialog {
         DialogState::Onboarding => render_onboarding_dialog(f, app),
         DialogState::CreateDocument(kind) => render_create_document_dialog(f, app, kind),
@@ -166,6 +167,14 @@ pub fn render(f: &mut Frame, app: &mut App) {
     }
     if app.state.keybinding_warning.is_some() {
         render_keybinding_warning(f, app);
+    }
+    if app.state.footer.settings_menu.is_some() {
+        if let Some((area, row_rects)) = footer::render_settings_menu(f, app) {
+            if let Some(menu) = app.state.footer.settings_menu.as_mut() {
+                menu.area = area;
+                menu.row_rects = row_rects;
+            }
+        }
     }
     toast::render_toast(f, app);
 }
@@ -251,7 +260,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 13_043_517_074_835_882_794);
+        assert_eq!(fixture.hash(100, 30), 9_327_969_817_937_977_406);
     }
 
     #[test]
@@ -264,14 +273,14 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [3_242_509_773_644_711_412, 14_233_943_216_292_910_128, 13_043_517_074_835_882_794, 10_935_485_040_301_950_378]);
+        assert_eq!(actual, [3_242_509_773_644_711_412, 15_122_763_512_294_039_542, 9_327_969_817_937_977_406, 13_673_851_747_626_614_398]);
     }
 
     #[test]
     fn golden_edit_view_80x24() {
         let mut fixture = GoldenApp::new();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 15_025_149_268_463_379_669);
+        assert_eq!(fixture.hash(80, 24), 2_827_030_887_465_546_827);
     }
 
     #[test]
@@ -510,14 +519,14 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 10_462_030_824_835_683_050);
+        assert_eq!(fixture.hash(100, 30), 14_858_742_112_768_132_862);
     }
 
     #[test]
     fn golden_edit_view_flat_80x24() {
         let mut fixture = flat_fixture();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 6_563_739_293_386_776_126);
+        assert_eq!(fixture.hash(80, 24), 6_982_769_695_023_240_062);
     }
 
     #[test]
@@ -691,7 +700,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 7_908_642_203_694_701_680);
+        assert_eq!(fixture.hash(100, 36), 8_153_800_677_650_734_324);
     }
 
     #[test]
@@ -1187,7 +1196,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 9_061_459_537_809_237_165);
+        assert_eq!(fixture.hash(100, 30), 5_990_156_985_224_256_727);
     }
 
     #[test]
@@ -1195,7 +1204,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 335_293_859_624_305_652);
+        assert_eq!(fixture.hash(72, 22), 2_830_366_357_827_332_776);
     }
 
     #[test]
