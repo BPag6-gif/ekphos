@@ -99,6 +99,7 @@ pub fn render(f: &mut Frame, app: &mut App) {
     }
     let outline = render_outline(f, OutlineView { theme: &app.state.theme, config: &app.state.config, document: &app.document, snapshot: app.document(), editor: &app.editor, focus: app.state.focus, minimized: app.is_outline_minimized() }, chunks[2]);
     app.state.sidebar_area = sidebar_render.area;
+    app.state.sidebar_action_rects = sidebar_render.action_rects;
     app.vault.sidebar_scroll = sidebar_render.scroll;
     app.vault.sidebar_scroll_anchor = Some(app.vault.selected_sidebar_index);
     app.state.outline_area = outline.area;
@@ -271,7 +272,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 13_477_134_441_158_079_576);
+        assert_eq!(fixture.hash(100, 30), 12_736_343_040_251_820_812);
     }
 
     #[test]
@@ -284,14 +285,14 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [3_242_509_773_644_711_412, 11_508_532_622_452_652_523, 13_477_134_441_158_079_576, 5_046_941_909_588_619_048]);
+        assert_eq!(actual, [3_242_509_773_644_711_412, 3_600_161_194_190_095_256, 12_736_343_040_251_820_812, 18_173_099_850_696_041_580]);
     }
 
     #[test]
     fn golden_edit_view_80x24() {
         let mut fixture = GoldenApp::new();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 16_317_533_112_371_502_534);
+        assert_eq!(fixture.hash(80, 24), 10_751_165_526_405_196_138);
     }
 
     #[test]
@@ -360,7 +361,7 @@ mod tests {
         let screen = (0..buffer.area.height).map(|y| row_text(&buffer, y)).collect::<Vec<_>>().join("\n");
         if std::env::var_os("EKPHOS_DUMP").is_some() {
             }
-        assert!(screen.contains("New folder") && screen.contains("New file"), "{screen}");
+        assert!(screen.contains(&format!("{}{}{}", crate::ui::icons::NEW_FOLDER, " ".repeat(crate::app::SidebarAction::GAP as usize), crate::ui::icons::NEW_FILE)), "{screen}");
         assert!(screen.contains('━'), "content scrollbar handle missing:\n{screen}");
         for _ in 0..12 {
             fixture.app.document.content_wheel.push(true);
@@ -530,14 +531,14 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 16_287_007_299_271_208_384);
+        assert_eq!(fixture.hash(100, 30), 12_516_384_041_637_751_816);
     }
 
     #[test]
     fn golden_edit_view_flat_80x24() {
         let mut fixture = flat_fixture();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 14_534_740_676_078_565_535);
+        assert_eq!(fixture.hash(80, 24), 6_053_079_092_675_723_795);
     }
 
     #[test]
@@ -711,7 +712,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 14_817_208_681_389_906_336);
+        assert_eq!(fixture.hash(100, 36), 8_360_329_913_446_686_844);
     }
 
     #[test]
@@ -1207,7 +1208,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 6_366_829_188_727_316_081);
+        assert_eq!(fixture.hash(100, 30), 7_766_181_429_920_747_373);
     }
 
     #[test]
@@ -1215,7 +1216,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 8_109_044_336_735_940_052);
+        assert_eq!(fixture.hash(72, 22), 5_878_270_675_040_488_316);
     }
 
     #[test]

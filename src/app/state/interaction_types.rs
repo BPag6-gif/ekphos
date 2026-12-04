@@ -244,8 +244,9 @@ pub struct SidebarItem {
     pub display_name: String,
 }
 
-/// Rows drawn after the last sidebar item that create things. Selected like any other row
-/// (`selected_sidebar_index == sidebar_items.len() + position`) and run on Enter or click.
+/// Create buttons drawn side by side on ONE row after the last sidebar item. Each is still its own
+/// selection stop (`selected_sidebar_index == sidebar_items.len() + position`), so up/down reach them;
+/// they run on Enter or click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarAction {
     NewFolder,
@@ -255,10 +256,13 @@ pub enum SidebarAction {
 impl SidebarAction {
     pub const ALL: [SidebarAction; 2] = [SidebarAction::NewFolder, SidebarAction::NewFile];
 
+    /// Cells between adjacent action icons on their shared row.
+    pub const GAP: u16 = 1;
+
     pub fn label(self) -> &'static str {
         match self {
-            SidebarAction::NewFolder => "\u{f0257} New folder",
-            SidebarAction::NewFile => "\u{f0224} New file",
+            SidebarAction::NewFolder => crate::ui::icons::NEW_FOLDER,
+            SidebarAction::NewFile => crate::ui::icons::NEW_FILE,
         }
     }
 }

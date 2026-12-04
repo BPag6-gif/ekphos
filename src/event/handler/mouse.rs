@@ -149,9 +149,9 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                 }
                 if in_sidebar_area {
                     let list_top = crate::ui::sidebar::sidebar_list_top(app.state.sidebar_area);
-                    let clicked_row = (mouse_y >= list_top).then(|| app.vault.sidebar_scroll + (mouse_y - list_top) as usize);
-                    if let Some(action) = clicked_row.and_then(|row| app.sidebar_action_at(row)) {
-                        app.vault.selected_sidebar_index = clicked_row.unwrap_or_default();
+                    let pointer = ratatui::layout::Position::new(mouse_x, mouse_y);
+                    if let Some(action) = app.state.sidebar_action_rects.iter().find(|(rect, _)| rect.contains(pointer)).map(|(_, action)| *action) {
+                        app.vault.selected_sidebar_index = app.vault.sidebar_items.len() + crate::app::SidebarAction::ALL.iter().position(|a| *a == action).unwrap_or(0);
                         app.state.focus = Focus::Sidebar;
                         app.run_sidebar_action(action);
                     } else if mouse_y >= list_top && app.vault.sidebar_scroll + ((mouse_y - list_top) as usize) < app.vault.sidebar_items.len() {
@@ -895,7 +895,18 @@ mod tests {
         assert_eq!(fixture.app.vault.selected_sidebar_index, 0, "wraps to the top");
         fixture.app.previous_sidebar_item();
         assert_eq!(fixture.app.vault.selected_sidebar_index, items + 1, "wraps to the last action row");
-        handle_mouse_event(&mut fixture.app, crossterm::event::MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: 2, row: items as u16 + 1, modifiers: KeyModifiers::NONE });
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 20)).unwrap();
+        terminal.draw(|frame| crate::ui::render(frame, &mut fixture.app)).unwrap();
+        let rects = fixture.app.state.sidebar_action_rects.clone();
+        assert_eq!(rects.iter().map(|(_, action)| *action).collect::<Vec<_>>(), crate::app::SidebarAction::ALL.to_vec());
+        let (folder, file) = (rects[0].0, rects[1].0);
+        assert_eq!(folder.y, file.y, "both icons share one row");
+        assert_eq!(file.x, folder.right() + crate::app::SidebarAction::GAP, "icons sit side by side");
+        let click = |rect: Rect| crossterm::event::MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x, row: rect.y, modifiers: KeyModifiers::NONE };
+        handle_mouse_event(&mut fixture.app, click(file));
+        assert_eq!(fixture.app.state.dialog, DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown));
+        fixture.app.state.dialog = DialogState::None;
+        handle_mouse_event(&mut fixture.app, click(folder));
         assert_eq!(fixture.app.state.dialog, DialogState::CreateFolder);
     }
 
