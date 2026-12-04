@@ -46,7 +46,7 @@ fn main_layout_constraints(zen_mode: bool, sidebar_collapsed: bool, outline_coll
     [sidebar_constraint, Constraint::Min(20), outline_constraint]
 }
 
-pub(crate) use content::content_item_click_col;
+pub(crate) use content::{content_item_click_col, graphics_fallback};
 pub use content::render_content;
 pub use dialogs::{
     render_changelog_dialog, render_create_document_dialog, render_create_folder_dialog, render_create_note_in_folder_dialog, render_create_wiki_note_dialog, render_delete_confirm_dialog, render_delete_folder_confirm_dialog, render_directory_not_found_dialog, render_editor_mode_selector,
@@ -339,8 +339,7 @@ mod tests {
         let buffer = draw(&mut fixture, 100, 20);
         let screen = (0..buffer.area.height).map(|y| row_text(&buffer, y)).collect::<Vec<_>>().join("\n");
         if std::env::var_os("EKPHOS_DUMP").is_some() {
-            eprintln!("{screen}");
-        }
+            }
         assert!(screen.contains("New folder") && screen.contains("New file"), "{screen}");
         assert!(screen.contains('━'), "content scrollbar handle missing:\n{screen}");
         for _ in 0..12 {
@@ -779,7 +778,7 @@ mod tests {
         let fallback = terminal.backend().buffer();
         let fallback_symbols = (0..fallback.area.height).flat_map(|y| (0..fallback.area.width).map(move |x| fallback[(x, y)].symbol())).collect::<String>();
         assert!(fallback_symbols.contains("E = mc²"), "{fallback_symbols}");
-        assert!(fallback_symbols.contains("√b² - 4ac"), "{fallback_symbols}");
+        assert!(fallback_symbols.contains("√(b² − 4ac)"), "{fallback_symbols}");
         assert!(!fallback_symbols.contains("\\frac"), "{fallback_symbols}");
         assert!(fixture.app.images.image_states.is_empty());
 
@@ -850,15 +849,18 @@ mod tests {
         let note = "# Math\n\nEnergy $E = mc^2$ and \\(\\displaystyle \\sum_{i=1}^n i\\) inline.\n\n$$\n\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n$$\n\nafter\n";
         let (fixture, _terminal, screen) = settled_screen(note, Some(Picker::halfblocks()), (100, 30));
         assert!(screen.contains("Energy E = mc² and ∑ᵢ₌₁ⁿ i inline."), "{screen}");
-        assert!(screen.contains("-b ± √b² - 4ac"), "{screen}");
+        assert!(screen.contains("−b ± √(b² − 4ac)"), "{screen}");
         assert!(screen.contains("2a"), "{screen}");
+        let rows: Vec<&str> = screen.lines().collect();
+        let numerator = rows.iter().position(|row| row.contains("−b ± √(b² − 4ac)")).unwrap();
+        assert!(rows[numerator + 1].contains("────") && rows[numerator + 2].contains("2a"), "numerator, bar, denominator are consecutive rows\n{screen}");
         assert!(!screen.contains('\u{2063}') && !screen.contains('\u{2064}'), "marker characters must never reach the screen");
         assert!(!screen.contains("Rendering equation") && !screen.contains("\\frac"), "{screen}");
         assert!(fixture.app.images.image_states.is_empty(), "no math bitmap may be placed on halfblocks");
         assert!(!fixture.app.image_has_background_work(), "no math render job may be requested on halfblocks");
 
         let (fixture, _terminal, no_picker) = settled_screen(note, None, (100, 30));
-        assert!(no_picker.contains("-b ± √b² - 4ac") && fixture.app.images.image_states.is_empty());
+        assert!(no_picker.contains("−b ± √(b² − 4ac)") && fixture.app.images.image_states.is_empty());
     }
 
     #[test]
@@ -935,15 +937,18 @@ mod tests {
 
     #[test]
     fn mermaid_blocks_render_inline_and_keep_readable_fallbacks() {
+        // No picker at all: the same text rendering as halfblocks, never raw source for a valid diagram.
         let mut fixture = GoldenApp::with_content(DIAGRAM_NOTE);
         let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
         terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
         let fallback = screen_text(&terminal);
         assert!(fallback.contains("◇ Flowchart"), "{fallback}");
-        assert!(fallback.contains("A[Write] --> B[Render]"), "{fallback}");
+        assert!(fallback.contains("│ Write │") && fallback.contains("│ Render │"), "{fallback}");
+        assert!(!fallback.contains("A[Write] --> B[Render]"), "{fallback}");
         assert!(!fallback.contains("```"), "{fallback}");
+        assert!(fixture.app.images.image_states.is_empty());
 
-        fixture.app.images.picker = Some(Picker::halfblocks());
+        fixture.app.images.picker = Some(bitmap_picker());
         settle_images(&mut fixture, &mut terminal);
         let rendered = screen_text(&terminal);
         assert_eq!(fixture.app.images.image_states.keys().filter(|key| key.starts_with("diagram:block:")).count(), 2);
@@ -951,6 +956,7 @@ mod tests {
         assert!(rendered.contains("Couldn't render this diagram"), "{rendered}");
         assert!(rendered.contains("not a diagram"), "{rendered}");
         assert!(!rendered.contains("A[Write] --> B[Render]"), "{rendered}");
+        assert!(!rendered.contains("│ Write │"), "bitmap terminals keep the image path\n{rendered}");
 
         fixture.app.state.focus = crate::app::Focus::Content;
         fixture.app.document.content_cursor = fixture.app.document.content_items.iter().position(|item| matches!(item, crate::app::ContentItem::Diagram { .. })).unwrap();
@@ -960,6 +966,63 @@ mod tests {
         fixture.app.images.picker = None;
         terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
         assert!(fixture.app.images.image_states.is_empty());
+    }
+
+    #[test]
+    fn halfblocks_diagrams_are_drawn_as_text_without_image_jobs() {
+        let (fixture, _terminal, screen) = settled_screen(DIAGRAM_NOTE, Some(Picker::halfblocks()), (100, 40));
+        assert!(screen.contains("│ Write │─") && screen.contains("▶│ Render │"), "{screen}");
+        assert!(screen.contains("┆") && screen.contains("hi"), "sequence lifelines\n{screen}");
+        assert!(fixture.app.images.image_states.is_empty(), "no diagram bitmap may be placed on halfblocks");
+        assert!(!fixture.app.image_has_background_work(), "no diagram render job may be requested on halfblocks");
+        assert!(screen.contains("Couldn't render this diagram"), "{screen}");
+    }
+
+    #[test]
+    fn unsupported_diagram_kinds_show_their_source_in_the_titled_card() {
+        let note = "# D\n\n```mermaid\npie title Pets\n  \"Dogs\": 5\n  \"Cats\": 2\n```\n";
+        let (fixture, _terminal, screen) = settled_screen(note, Some(Picker::halfblocks()), (80, 20));
+        assert!(screen.contains("◇ Pie chart") && screen.contains("\"Dogs\": 5"), "{screen}");
+        assert!(!fixture.app.image_has_background_work());
+    }
+
+    #[test]
+    fn text_diagrams_fall_back_to_top_down_and_clip_with_a_viewer_hint_when_narrow() {
+        let note = "# D\n\n```mermaid\nflowchart LR\n  A[Alpha node] --> B[Bravo node] --> C[Charlie node] --> D[Delta node]\n```\n";
+        let (_, _, wide) = settled_screen(note, Some(Picker::halfblocks()), (190, 30));
+        assert!(wide.lines().any(|row| row.contains("Alpha node") && row.contains("Bravo node") && row.contains("Delta node")), "{wide}");
+        let (_, _, narrow) = settled_screen(note, Some(Picker::halfblocks()), (80, 40));
+        assert!(narrow.contains("Alpha node") && narrow.contains("Delta node") && narrow.contains('▼'), "{narrow}");
+        assert!(!narrow.lines().any(|row| row.contains("Alpha node") && row.contains("Bravo node")), "{narrow}");
+        let note = "# D\n\n```mermaid\nflowchart LR\n  A[This label is long] --> B[And so is this one]\n```\n";
+        let (_, _, tiny) = settled_screen(note, Some(Picker::halfblocks()), (26, 30));
+        assert!(tiny.contains("Enter"), "clipped diagrams point at the viewer\n{tiny}");
+    }
+
+    #[test]
+    fn diagram_viewer_shows_a_pannable_text_diagram_on_halfblocks() {
+        let note = "# D\n\n```mermaid\nflowchart LR\n  A[Alpha node] --> B[Bravo node] --> C[Charlie node] --> D[Delta node] --> E[Echo node] --> F[Foxtrot node]\n```\n";
+        let mut fixture = GoldenApp::with_content(note);
+        fixture.app.images.picker = Some(Picker::halfblocks());
+        let mut terminal = Terminal::new(TestBackend::new(60, 24)).unwrap();
+        settle_images(&mut fixture, &mut terminal);
+        let item = fixture.app.diagram_item_indices()[0];
+        assert!(fixture.app.open_diagram_viewer(item));
+        assert_eq!(fixture.app.state.dialog, DialogState::DiagramViewer);
+        settle_images(&mut fixture, &mut terminal);
+        let screen = screen_text(&terminal);
+        assert!(screen.contains("DIAGRAM") && screen.contains("Text view") && screen.contains("Alpha node"), "{screen}");
+        assert!(!fixture.app.image_has_background_work());
+        let viewer = fixture.app.state.diagram_viewer.as_deref_mut().unwrap();
+        assert!(viewer.text.active && viewer.frame.is_none());
+        assert_eq!(viewer.text.pan, (0, 0));
+        viewer.text.pan_by(10, 0, viewer.canvas);
+        let panned = viewer.text.pan;
+        assert!(panned.0 > 0 || viewer.text.size.0 <= usize::from(viewer.canvas.width));
+        viewer.set_zoom(viewer.zoom * 2.0, None);
+        terminal.draw(|frame| render(frame, &mut fixture.app)).unwrap();
+        assert!(screen_text(&terminal).contains("Text view"));
+        fixture.app.close_diagram_viewer();
     }
 
     #[test]
@@ -1004,7 +1067,7 @@ mod tests {
     #[test]
     fn diagram_viewer_renders_frames_that_follow_zoom_and_closes_cleanly() {
         let mut fixture = GoldenApp::with_content(DIAGRAM_NOTE);
-        fixture.app.images.picker = Some(Picker::halfblocks());
+        fixture.app.images.picker = Some(bitmap_picker());
         let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
         settle_images(&mut fixture, &mut terminal);
         let first = fixture.app.diagram_item_indices()[0];

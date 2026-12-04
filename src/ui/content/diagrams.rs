@@ -2,16 +2,20 @@ use super::*;
 use crate::diagram::{diagram_key, diagram_kind, DiagramPalette, DiagramStyle, DiagramView, SVG_UNITS_PER_ROW};
 use ratatui::style::Color;
 use ratatui::widgets::BorderType;
+use crate::diagram_text::{Role, TextDiagram, TextError};
 use ratatui_image::picker::{Picker, ProtocolType};
+use std::sync::Arc;
 
 const SIZE_TOLERANCE: f32 = 0.15;
 const CARD_LEFT_INSET: u16 = 2;
 const CARD_RIGHT_INSET: u16 = 1;
 const PENDING_HEIGHT: u16 = 3;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(super) enum DiagramBlockState {
     Ready { image_key: String, size: Size },
+    /// Unicode box-drawing layout, used when the terminal cannot show bitmaps.
+    Text { diagram: Arc<TextDiagram> },
     Pending,
     Failed { message: String },
     Unsupported,
@@ -21,6 +25,7 @@ impl DiagramBlockState {
     pub(super) fn height(&self, source_lines: u16, card_width: u16) -> u16 {
         match self {
             Self::Ready { size, .. } => size.height.saturating_add(2),
+            Self::Text { diagram } => u16::try_from(diagram.height()).unwrap_or(u16::MAX).saturating_add(2),
             Self::Pending => PENDING_HEIGHT,
             Self::Failed { message } => source_lines.saturating_add(2).saturating_add(u16::try_from(failure_lines(message, card_width, Color::Reset).len()).unwrap_or(u16::MAX)),
             Self::Unsupported => source_lines.saturating_add(2),
@@ -102,6 +107,17 @@ pub(super) fn prepare_diagrams(app: &mut App, viewport: Size, render_images: boo
     if diagrams.is_empty() {
         return states;
     }
+    if graphics_fallback(app) {
+        let width = text_fit_width(diagram_card_width(viewport.width));
+        for (index, source) in diagrams {
+            states[index] = Some(match cached_diagram_text(app, &source, width, true) {
+                Ok(diagram) => DiagramBlockState::Text { diagram },
+                Err(TextError::Unsupported) => DiagramBlockState::Unsupported,
+                Err(TextError::Parse(message)) => DiagramBlockState::Failed { message },
+            });
+        }
+        return states;
+    }
     let font_size = render_images.then(|| app.images.picker.as_ref().map(Picker::font_size)).flatten();
     let style = DiagramStyle::Themed(diagram_palette(&app.state.theme));
     let limits = Size::new(viewport.width.saturating_sub(CARD_LEFT_INSET + CARD_RIGHT_INSET + 2).max(1), app.state.config.effective_diagram_height().min(viewport.height.saturating_sub(2)).max(1));
@@ -123,6 +139,57 @@ pub(super) fn prepare_diagrams(app: &mut App, viewport: Size, render_images: boo
         });
     }
     states
+}
+
+/// Inline text diagrams are fitted inside the card's borders and one column of padding.
+fn text_fit_width(card_width: u16) -> usize {
+    usize::from(card_width.saturating_sub(4)).max(1)
+}
+
+/// Text layout of `source` fitted to `width` columns; cached per (source, width, hint) so a
+/// frame never lays a diagram out twice. `hint` adds the "open the viewer" row inline.
+pub(crate) fn cached_diagram_text(app: &mut App, source: &str, width: usize, hint: bool) -> Result<Arc<TextDiagram>, TextError> {
+    use std::hash::{Hash, Hasher};
+    const CACHE_LIMIT: usize = 64;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
+    let key = (hasher.finish(), width, hint);
+    if let Some(hit) = app.images.diagram_text_cache.get(&key) {
+        return hit.clone();
+    }
+    if app.images.diagram_text_cache.len() >= CACHE_LIMIT {
+        app.images.diagram_text_cache.clear();
+    }
+    let result = crate::diagram_text::render(source, width, hint).map(Arc::new);
+    app.images.diagram_text_cache.insert(key, result.clone());
+    result
+}
+
+/// Plain listing of `source` for kinds with no text renderer (cached like the layouts).
+pub(crate) fn cached_source_listing(app: &mut App, source: &str) -> Arc<TextDiagram> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
+    let key = (hasher.finish(), usize::MAX, false);
+    if let Some(Ok(hit)) = app.images.diagram_text_cache.get(&key) {
+        return hit.clone();
+    }
+    let listing = Arc::new(crate::diagram_text::source_listing(source));
+    app.images.diagram_text_cache.insert(key, Ok(listing.clone()));
+    listing
+}
+
+/// Colours for the parts of a text diagram, from the note theme.
+pub(crate) fn diagram_text_style(theme: &Theme) -> impl Fn(Role) -> Style + '_ {
+    move |role| match role {
+        Role::Blank => Style::default(),
+        Role::Text => Style::default().fg(theme.content.text),
+        Role::Border => Style::default().fg(theme.primary),
+        Role::Edge => Style::default().fg(theme.muted),
+        Role::Arrow => Style::default().fg(theme.secondary),
+        Role::Label => Style::default().fg(theme.info),
+        Role::Muted => Style::default().fg(theme.muted),
+    }
 }
 
 fn diagram_state_key(item_index: usize, image_key: &str) -> String {
@@ -192,7 +259,7 @@ pub(super) fn render_diagram_block(f: &mut Frame, app: &mut App, view: DiagramBl
     }
     let title = Line::from(vec![Span::styled(" ◇ ", Style::default().fg(secondary)), Span::styled(format!("{} ", diagram_kind(view.source)), Style::default().fg(muted))]);
     let mut block = Block::default().borders(borders).border_type(BorderType::Rounded).border_style(Style::default().fg(border_color)).title(title);
-    if (view.is_cursor || view.is_hovered) && matches!(view.state, DiagramBlockState::Ready { .. }) {
+    if (view.is_cursor || view.is_hovered) && matches!(view.state, DiagramBlockState::Ready { .. } | DiagramBlockState::Text { .. }) {
         block = block.title(Line::from(Span::styled(" Enter to explore ", Style::default().fg(border_color))).right_aligned());
     }
     let inner = block.inner(visible);
@@ -209,6 +276,14 @@ pub(super) fn render_diagram_block(f: &mut Frame, app: &mut App, view: DiagramBl
                 let state_key = ensure_diagram_image_state(app, view.item_index, image_key, *size);
                 draw_image(f, app, &state_key, image_area);
             }
+        }
+        DiagramBlockState::Text { diagram } => {
+            let width = inner.width.saturating_sub(2);
+            let shown = usize::from(width).min(diagram.width);
+            let x = inner.x + 1 + (width.saturating_sub(shown as u16)) / 2;
+            let style_of = diagram_text_style(&app.state.theme);
+            let lines: Vec<Line<'static>> = (0..usize::from(inner.height).min(diagram.height())).map(|row| diagram.styled_line(row, 0, shown, &style_of)).collect();
+            f.render_widget(Paragraph::new(lines), Rect { x, width: shown as u16, ..inner });
         }
         DiagramBlockState::Pending => {
             f.render_widget(Paragraph::new(Span::styled(" Rendering diagram…", Style::default().fg(secondary).add_modifier(Modifier::ITALIC))), inner);
@@ -252,5 +327,7 @@ mod tests {
         assert_eq!(DiagramBlockState::Failed { message: "parse error at line 2: missing closing ']' for node 'A'".into() }.height(4, 42), 9);
         assert_eq!(DiagramBlockState::Unsupported.height(4, 80), 6);
         assert_eq!(DiagramBlockState::Ready { image_key: String::new(), size: Size::new(10, 8) }.height(4, 80), 10);
+        let diagram = Arc::new(crate::diagram_text::render("flowchart LR\n A --> B", 80, true).unwrap());
+        assert_eq!(DiagramBlockState::Text { diagram: diagram.clone() }.height(4, 80), diagram.height() as u16 + 2);
     }
 }

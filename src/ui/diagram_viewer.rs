@@ -10,13 +10,16 @@ use ratatui_image::{
     Resize,
 };
 
-use super::content::{diagram_background, diagram_needs_backdrop, diagram_palette, opaque_rgb};
+use super::content::{cached_diagram_text, cached_source_listing, diagram_background, diagram_needs_backdrop, diagram_palette, diagram_text_style, graphics_fallback, opaque_rgb};
 use super::panel::full_view_block;
 use crate::app::{App, DiagramViewerState};
 use crate::config::Theme;
 use crate::diagram::{diagram_key, DiagramStyle};
+use crate::diagram_text::TextError;
 
-const HELP: &str = "NAVIGATE\n\n  + / - / scroll     zoom in and out\n  h j k l / arrows   pan\n  H J K L            pan faster\n  drag               pan with the mouse\n  double-click       zoom in at the pointer\n  g / G              jump to the top or bottom\n  f / 0              fit to the screen\n  1                  actual size (100%)\n\nDIAGRAM\n\n  t                  cycle the look: note theme, light, dark\n  [ / ]              previous or next diagram in this note\n  e                  edit the Mermaid source\n  y                  copy the Mermaid source\n\n  ?                  close this help\n  Esc / q            close the viewer";
+const HELP: &str = "NAVIGATE\n\n  + / - / scroll     zoom in and out\n  h j k l / arrows   pan\n  H J K L            pan faster\n  drag               pan with the mouse\n  double-click       zoom in at the pointer\n  g / G              jump to the top or bottom\n  f / 0              fit to the screen\n  1                  actual size (100%)\n\nDIAGRAM\n\n  t                  cycle the look: note theme, light, dark\n  [ / ]              previous or next diagram in this note\n  e                  edit the Mermaid source\n  y                  copy the Mermaid source\n\n  (text view)        zoom and look keys are off; the diagram is drawn with characters
+
+  ?                  close this help\n  Esc / q            close the viewer";
 
 enum CanvasMessage {
     Rendering,
@@ -62,13 +65,19 @@ fn render(frame: &mut Frame, app: &mut App, viewer: &mut DiagramViewerState) {
     let body = Rect { height: inner.height.saturating_sub(status_rows), ..inner };
     let canvas = Rect { width: body.width.saturating_sub(1), height: body.height.saturating_sub(1), ..body };
     viewer.canvas = canvas;
-    let message = prepare_frame(app, viewer, &theme);
+    viewer.text.active = graphics_fallback(app);
+    let message = if viewer.text.active { prepare_text(app, viewer) } else { prepare_frame(app, viewer, &theme) };
     match &message {
+        None if viewer.text.active && !viewer.help_visible => {
+            draw_text(frame, app, viewer, &theme);
+            let fractions = viewer.text.visible_fraction(canvas);
+            render_scrollbars(frame, Some(fractions), body, &theme);
+        }
         None if !viewer.help_visible => {
             if let Some((_, protocol)) = viewer.frame.as_ref() {
                 frame.render_widget(SlicedImage::new(protocol, SignedPosition::from((0, 0))), canvas);
             }
-            render_scrollbars(frame, viewer, body, &theme);
+            render_scrollbars(frame, viewer.visible_fraction(), body, &theme);
         }
         None => {}
         Some(CanvasMessage::Rendering) => centered(frame, canvas, vec![Line::from(Span::styled("Rendering diagram…", Style::default().fg(theme.secondary).add_modifier(Modifier::ITALIC)))]),
@@ -155,14 +164,45 @@ fn prepare_frame(app: &mut App, viewer: &mut DiagramViewerState, theme: &Theme) 
     }
 }
 
+/// Lay the diagram out as text for the canvas width (cached); sets the pan limits.
+fn prepare_text(app: &mut App, viewer: &mut DiagramViewerState) -> Option<CanvasMessage> {
+    if viewer.canvas.width == 0 || viewer.canvas.height == 0 {
+        return Some(CanvasMessage::Unavailable("The window is too small to show the diagram"));
+    }
+    match cached_diagram_text(app, &viewer.source, usize::from(viewer.canvas.width), false) {
+        Ok(diagram) => viewer.text.size = (diagram.width, diagram.height()),
+        Err(TextError::Unsupported) => {
+            let listing = cached_source_listing(app, &viewer.source);
+            viewer.text.size = (listing.width, listing.height());
+        }
+        Err(TextError::Parse(message)) => return Some(CanvasMessage::Failed(message)),
+    }
+    viewer.text.clamp(viewer.canvas);
+    None
+}
+
+fn draw_text(frame: &mut Frame, app: &mut App, viewer: &DiagramViewerState, theme: &Theme) {
+    let canvas = viewer.canvas;
+    let diagram = match cached_diagram_text(app, &viewer.source, usize::from(canvas.width), false) {
+        Ok(diagram) => diagram,
+        Err(_) => cached_source_listing(app, &viewer.source),
+    };
+    let style_of = diagram_text_style(theme);
+    let (pan_x, pan_y) = viewer.text.pan;
+    let shown = usize::from(canvas.width).min(diagram.width);
+    let x = canvas.x + (usize::from(canvas.width) - shown) as u16 / 2;
+    let lines: Vec<Line<'static>> = (pan_y..diagram.height().min(pan_y + usize::from(canvas.height))).map(|row| diagram.styled_line(row, pan_x, shown, &style_of)).collect();
+    frame.render_widget(Paragraph::new(lines), Rect { x, width: shown as u16, ..canvas });
+}
+
 fn centered(frame: &mut Frame, area: Rect, lines: Vec<Line<'static>>) {
     let height = u16::try_from(lines.len()).unwrap_or(u16::MAX).min(area.height);
     let target = Rect { y: area.y + area.height.saturating_sub(height) / 2, height, ..area };
     frame.render_widget(Paragraph::new(lines).alignment(ratatui::layout::Alignment::Center).wrap(Wrap { trim: true }), target);
 }
 
-fn render_scrollbars(frame: &mut Frame, viewer: &DiagramViewerState, body: Rect, theme: &Theme) {
-    let Some(((left, right), (top, bottom))) = viewer.visible_fraction() else {
+fn render_scrollbars(frame: &mut Frame, fractions: Option<((f32, f32), (f32, f32))>, body: Rect, theme: &Theme) {
+    let Some(((left, right), (top, bottom))) = fractions else {
         return;
     };
     let buffer = frame.buffer_mut();
@@ -208,25 +248,28 @@ fn hint(text: &'static str, theme: &Theme) -> Span<'static> {
 }
 
 fn render_status(frame: &mut Frame, viewer: &DiagramViewerState, area: Rect, theme: &Theme, ready: bool) {
-    let mut status = vec![Span::styled(format!(" {:.0}%", viewer.zoom * 100.0), Style::default().fg(theme.primary).add_modifier(Modifier::BOLD)), Span::styled(format!("  ·  {}", style_label(viewer.style)), Style::default().fg(theme.dialog.text))];
-    if let (true, Some((width, height))) = (ready, viewer.scene_size()) {
+    let text = viewer.text.active;
+    let mut status = if text {
+        vec![Span::styled(" Text view", Style::default().fg(theme.primary).add_modifier(Modifier::BOLD)), Span::styled("  ·  this terminal can't show images", Style::default().fg(theme.dialog.text))]
+    } else {
+        vec![Span::styled(format!(" {:.0}%", viewer.zoom * 100.0), Style::default().fg(theme.primary).add_modifier(Modifier::BOLD)), Span::styled(format!("  ·  {}", style_label(viewer.style)), Style::default().fg(theme.dialog.text))]
+    };
+    if let (true, true) = (ready, text) {
+        status.push(Span::styled(format!("  ·  {} × {} cells", viewer.text.size.0, viewer.text.size.1), Style::default().fg(theme.muted)));
+    } else if let (true, Some((width, height))) = (ready, viewer.scene_size()) {
         status.push(Span::styled(format!("  ·  {width:.0} × {height:.0} px"), Style::default().fg(theme.muted)));
     }
     frame.render_widget(Paragraph::new(Line::from(status)), Rect { height: 1, ..area });
     if area.height < 2 {
         return;
     }
-    let hints = Line::from(vec![
-        key(" +/-", theme),
-        hint(" zoom  ", theme),
-        key("hjkl", theme),
-        hint(" pan  ", theme),
-        key("f", theme),
-        hint(" fit  ", theme),
-        key("1", theme),
-        hint(" 100%  ", theme),
-        key("t", theme),
-        hint(" look  ", theme),
+    let mut hints = Vec::new();
+    if text {
+        hints.extend([key(" hjkl", theme), hint(" pan  ", theme), key("g/G", theme), hint(" top/bottom  ", theme)]);
+    } else {
+        hints.extend([key(" +/-", theme), hint(" zoom  ", theme), key("hjkl", theme), hint(" pan  ", theme), key("f", theme), hint(" fit  ", theme), key("1", theme), hint(" 100%  ", theme), key("t", theme), hint(" look  ", theme)]);
+    }
+    hints.extend(vec![
         key("[/]", theme),
         hint(" prev/next  ", theme),
         key("e", theme),
@@ -238,6 +281,7 @@ fn render_status(frame: &mut Frame, viewer: &DiagramViewerState, area: Rect, the
         key("Esc", theme),
         hint(" close", theme),
     ]);
+    let hints = Line::from(hints);
     frame.render_widget(Paragraph::new(hints), Rect { y: area.y + 1, height: 1, ..area });
 }
 

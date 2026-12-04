@@ -5,6 +5,9 @@ const WHEEL_ZOOM_STEP: f32 = 1.15;
 const DOUBLE_CLICK_ZOOM: f32 = 2.0;
 const PAN_STEP: f32 = 0.15;
 const FAST_PAN_STEP: f32 = 0.5;
+const TEXT_PAN_COLUMNS: i64 = 4;
+const TEXT_PAN_ROWS: i64 = 2;
+const TEXT_WHEEL_ROWS: i64 = 3;
 const DOUBLE_CLICK_WINDOW: std::time::Duration = std::time::Duration::from_millis(400);
 
 pub(super) fn handle_diagram_viewer_key(app: &mut App, key: crossterm::event::KeyEvent) {
@@ -16,6 +19,10 @@ pub(super) fn handle_diagram_viewer_key(app: &mut App, key: crossterm::event::Ke
         if matches!(key.code, KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q')) {
             viewer.help_visible = false;
         }
+        return;
+    }
+    if viewer.text.active {
+        handle_text_viewer_key(app, key);
         return;
     }
     let step = if key.modifiers.contains(KeyModifiers::SHIFT) { FAST_PAN_STEP } else { PAN_STEP };
@@ -54,6 +61,55 @@ pub(super) fn handle_diagram_viewer_key(app: &mut App, key: crossterm::event::Ke
     }
 }
 
+/// Keys for the text rendering: pan in cells; zoom and look keys do nothing.
+fn handle_text_viewer_key(app: &mut App, key: crossterm::event::KeyEvent) {
+    let Some(viewer) = app.state.diagram_viewer.as_deref_mut() else {
+        return;
+    };
+    let canvas = viewer.canvas;
+    let fast = key.modifiers.contains(KeyModifiers::SHIFT);
+    let (dx, dy) = if fast { (i64::from(canvas.width / 2).max(1), i64::from(canvas.height / 2).max(1)) } else { (TEXT_PAN_COLUMNS, TEXT_PAN_ROWS) };
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q') => app.close_diagram_viewer(),
+        KeyCode::Char('?') => viewer.help_visible = true,
+        KeyCode::Char('h') | KeyCode::Char('H') | KeyCode::Left => viewer.text.pan_by(-dx, 0, canvas),
+        KeyCode::Char('l') | KeyCode::Char('L') | KeyCode::Right => viewer.text.pan_by(dx, 0, canvas),
+        KeyCode::Char('k') | KeyCode::Char('K') | KeyCode::Up => viewer.text.pan_by(0, -dy, canvas),
+        KeyCode::Char('j') | KeyCode::Char('J') | KeyCode::Down => viewer.text.pan_by(0, dy, canvas),
+        KeyCode::Char('g') => viewer.text.pan.1 = 0,
+        KeyCode::Char('G') => viewer.text.pan_by(0, i64::MAX / 2, canvas),
+        KeyCode::Char('f') | KeyCode::Char('0') => viewer.text.pan = (0, 0),
+        KeyCode::Char(']') | KeyCode::Char('n') | KeyCode::Tab => app.step_diagram_viewer(1),
+        KeyCode::Char('[') | KeyCode::Char('N') | KeyCode::BackTab => app.step_diagram_viewer(-1),
+        KeyCode::Char('e') => {
+            app.edit_diagram_source();
+            update_cursor_style(app);
+        }
+        KeyCode::Char('y') => app.copy_diagram_source(),
+        _ => {}
+    }
+}
+
+fn handle_text_viewer_mouse(viewer: &mut crate::app::DiagramViewerState, mouse: crossterm::event::MouseEvent) {
+    let canvas = viewer.canvas;
+    let inside = canvas.contains(ratatui::layout::Position::new(mouse.column, mouse.row));
+    match mouse.kind {
+        MouseEventKind::ScrollUp if inside => viewer.text.pan_by(0, -TEXT_WHEEL_ROWS, canvas),
+        MouseEventKind::ScrollDown if inside => viewer.text.pan_by(0, TEXT_WHEEL_ROWS, canvas),
+        MouseEventKind::ScrollLeft => viewer.text.pan_by(-TEXT_PAN_COLUMNS, 0, canvas),
+        MouseEventKind::ScrollRight => viewer.text.pan_by(TEXT_PAN_COLUMNS, 0, canvas),
+        MouseEventKind::Down(MouseButton::Left) if inside => viewer.drag_origin = Some((mouse.column, mouse.row)),
+        MouseEventKind::Drag(MouseButton::Left) => {
+            if let Some((column, row)) = viewer.drag_origin {
+                viewer.text.pan_by(i64::from(column) - i64::from(mouse.column), i64::from(row) - i64::from(mouse.row), canvas);
+                viewer.drag_origin = Some((mouse.column, mouse.row));
+            }
+        }
+        MouseEventKind::Up(MouseButton::Left) => viewer.drag_origin = None,
+        _ => {}
+    }
+}
+
 pub(super) fn handle_diagram_viewer_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) {
     let Some(viewer) = app.state.diagram_viewer.as_deref_mut() else {
         return;
@@ -62,6 +118,10 @@ pub(super) fn handle_diagram_viewer_mouse(app: &mut App, mouse: crossterm::event
         if matches!(mouse.kind, MouseEventKind::Down(_)) {
             viewer.help_visible = false;
         }
+        return;
+    }
+    if viewer.text.active {
+        handle_text_viewer_mouse(viewer, mouse);
         return;
     }
     let canvas = viewer.canvas;
@@ -106,6 +166,13 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
+    /// A picker that counts as a real graphics protocol (the halfblocks default would select the text rendering).
+    fn bitmap_picker() -> ratatui_image::picker::Picker {
+        let mut picker = ratatui_image::picker::Picker::halfblocks();
+        picker.set_protocol_type(ratatui_image::picker::ProtocolType::Kitty);
+        picker
+    }
+
     static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
 
     struct DiagramApp {
@@ -128,7 +195,7 @@ mod tests {
             app.state.show_changelog = false;
             app.state.dialog = DialogState::None;
             assert!(app.select_note_by_path(&note));
-            app.images.picker = Some(ratatui_image::picker::Picker::halfblocks());
+            app.images.picker = Some(bitmap_picker());
             app.state.focus = Focus::Content;
             let mut fixture = Self { app, root, terminal: Terminal::new(TestBackend::new(120, 40)).unwrap() };
             fixture.settle();

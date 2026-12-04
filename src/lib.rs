@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod config;
 pub mod core;
 pub(crate) mod diagram;
+pub(crate) mod diagram_text;
 pub mod editor;
 pub mod event;
 mod frontmatter_templates;
