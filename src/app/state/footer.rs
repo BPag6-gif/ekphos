@@ -13,13 +13,13 @@ pub enum FooterButton {
 impl FooterButton {
     pub const ALL: [Self; 3] = [Self::Settings, Self::Themes, Self::Search];
 
-    /// Glyph drawn inside the button. `⚙` and `◐` are one cell wide; `🔍` is two (East Asian Wide, so
-    /// terminals agree on its width). The renderer measures glyphs with `unicode-width`.
+    /// Nerd Font glyph drawn inside the button (see `crate::ui::icons`). The renderer measures glyphs with
+    /// `unicode-width`.
     pub const fn glyph(self) -> &'static str {
         match self {
-            Self::Settings => "⚙",
-            Self::Themes => "◐",
-            Self::Search => "🔍",
+            Self::Settings => crate::ui::icons::SETTINGS,
+            Self::Themes => crate::ui::icons::THEMES,
+            Self::Search => crate::ui::icons::SEARCH,
         }
     }
 

@@ -257,8 +257,8 @@ impl SidebarAction {
 
     pub fn label(self) -> &'static str {
         match self {
-            SidebarAction::NewFolder => "+📁 New folder",
-            SidebarAction::NewFile => "+📄 New file",
+            SidebarAction::NewFolder => "\u{f0257} New folder",
+            SidebarAction::NewFile => "\u{f0224} New file",
         }
     }
 }

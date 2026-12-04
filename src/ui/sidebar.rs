@@ -1,3 +1,4 @@
+use super::icons;
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
@@ -80,20 +81,24 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
                 (Some(CutItem::Folder { source_path, .. }), SidebarItemKind::Folder(folder)) => &folder.path == source_path,
                 _ => false,
             };
-            let (icon, mut style) = match &item.kind {
+            let (icon, icon_color, mut style) = match &item.kind {
                 SidebarItemKind::Folder(folder) => {
-                    let icon = if folder.expanded { "▼ " } else { "▶ " };
+                    let icon = if folder.expanded { format!("{} {} ", icons::CHEVRON_OPEN, icons::FOLDER_OPEN) } else { format!("{} {} ", icons::CHEVRON_CLOSED, icons::FOLDER) };
                     let folder_color = if folder.expanded { sidebar_theme.folder_expanded } else { sidebar_theme.folder };
                     let style = if is_selected { Style::default().fg(folder_color).add_modifier(Modifier::BOLD) } else { Style::default().fg(folder_color) };
-                    (icon, style)
+                    (icon, None, style)
                 }
                 SidebarItemKind::Note { note_id } => {
                     let note = view.vault.notes.iter().find(|note| note.id == *note_id);
-                    let icon = match note.map(|note| note.kind) {
-                        Some(crate::vault::VaultFileKind::Base) => "▦ ",
-                        Some(crate::vault::VaultFileKind::Canvas) => "◇ ",
-                        Some(crate::vault::VaultFileKind::Markdown) | None => "  ",
+                    let (icon, icon_color) = match note.map(|note| note.kind) {
+                        Some(crate::vault::VaultFileKind::Base) => (icons::BASE.to_string(), Some(theme.info)),
+                        Some(crate::vault::VaultFileKind::Canvas) => (icons::CANVAS.to_string(), Some(theme.secondary)),
+                        Some(crate::vault::VaultFileKind::Markdown) | None => {
+                            let (glyph, color) = icons::markdown();
+                            (glyph.to_string(), Some(color))
+                        }
                     };
+                    let icon = format!("{icon} ");
                     let is_match = is_searching && view.vault.notes.iter().position(|note| note.id == *note_id).is_some_and(|index| view.search.search_matched_notes.contains(&index));
                     let style = if is_selected {
                         Style::default().fg(sidebar_theme.item_selected).add_modifier(Modifier::BOLD)
@@ -102,7 +107,7 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
                     } else {
                         Style::default().fg(sidebar_theme.item)
                     };
-                    (icon, style)
+                    (icon, icon_color, style)
                 }
             };
             if is_cut {
@@ -112,8 +117,8 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
                 SidebarItemKind::Note { note_id } => view.vault.notes.iter().find(|note| note.id == note_id).map(|note| note.title.as_str()).unwrap_or(""),
                 SidebarItemKind::Folder(_) => item.display_name.as_str(),
             };
-            let display = format!("{}{}{}", indent, icon, display_name);
-            ListItem::new(Line::from(Span::styled(display, style)))
+            let icon_style = icon_color.map_or(style, |color| style.fg(color));
+            ListItem::new(Line::from(vec![Span::styled(indent, style), Span::styled(icon, icon_style), Span::styled(display_name.to_string(), style)]))
         })
         .chain(SidebarAction::ALL.iter().enumerate().map(|(offset, action)| {
             let is_selected = view.vault.sidebar_items.len() + offset == view.vault.selected_sidebar_index;

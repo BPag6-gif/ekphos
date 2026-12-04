@@ -7,6 +7,7 @@ mod dialogs;
 mod editor;
 mod file_picker;
 pub mod footer;
+pub mod icons;
 mod graph_view;
 mod outline;
 mod panel;
@@ -270,7 +271,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 2_984_746_518_872_497_112);
+        assert_eq!(fixture.hash(100, 30), 7_577_532_651_677_566_569);
     }
 
     #[test]
@@ -283,14 +284,14 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [3_242_509_773_644_711_412, 18_336_622_976_769_901_238, 2_984_746_518_872_497_112, 1_608_153_738_911_723_880]);
+        assert_eq!(actual, [3_242_509_773_644_711_412, 1_877_835_690_221_802_077, 7_577_532_651_677_566_569, 1_639_013_459_973_471_513]);
     }
 
     #[test]
     fn golden_edit_view_80x24() {
         let mut fixture = GoldenApp::new();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 2_827_030_887_465_546_827);
+        assert_eq!(fixture.hash(80, 24), 4_053_844_700_535_260_768);
     }
 
     #[test]
@@ -529,14 +530,14 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 10_668_452_659_036_786_920);
+        assert_eq!(fixture.hash(100, 30), 17_138_461_121_366_494_109);
     }
 
     #[test]
     fn golden_edit_view_flat_80x24() {
         let mut fixture = flat_fixture();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 6_982_769_695_023_240_062);
+        assert_eq!(fixture.hash(80, 24), 16_383_502_173_320_556_213);
     }
 
     #[test]
@@ -710,7 +711,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 12_768_596_441_193_480_573);
+        assert_eq!(fixture.hash(100, 36), 18_332_555_481_698_228_060);
     }
 
     #[test]
@@ -1206,7 +1207,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 9_711_073_212_451_460_833);
+        assert_eq!(fixture.hash(100, 30), 4_736_298_070_169_918_416);
     }
 
     #[test]
@@ -1214,7 +1215,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 3_716_367_972_518_749_933);
+        assert_eq!(fixture.hash(72, 22), 4_902_209_507_479_974_004);
     }
 
     #[test]
