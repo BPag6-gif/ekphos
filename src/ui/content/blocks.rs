@@ -135,13 +135,11 @@ fn heading_text_style(level: u8, theme: &Theme) -> Style {
     match level {
         1 => Style::default().fg(content.heading1).add_modifier(Modifier::BOLD),
         2 => Style::default().fg(content.heading2).add_modifier(Modifier::BOLD),
-        3 => Style::default().fg(content.heading3).add_modifier(Modifier::BOLD),
-        4 | 5 => Style::default().fg(content.heading4).add_modifier(Modifier::BOLD),
-        _ => Style::default().fg(content.text).add_modifier(Modifier::ITALIC),
+        _ => Style::default().fg(content.heading3).add_modifier(Modifier::BOLD),
     }
 }
 
-/// The normal-size markers in front of a big heading: cursor marker, then the fold marker (H1-H3) or `›` (H4).
+/// The normal-size markers in front of a big heading: cursor marker, then the fold marker.
 fn big_heading_prefix(level: u8, cursor_indicator: &'static str, fold_state: Option<bool>, theme: &Theme) -> Vec<Span<'static>> {
     let content = &theme.content;
     let mut spans = vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning))];
@@ -158,21 +156,20 @@ fn big_heading_prefix(level: u8, cursor_indicator: &'static str, fold_state: Opt
                 None => Span::styled("  ", Style::default()),
             });
         }
-        4 => spans.push(Span::styled("› ", Style::default().fg(content.heading4))),
         _ => {}
     }
     spans
 }
 
 /// Draw a planned big heading into `area` (which is at least `plan.height()` rows tall): the markers at normal
-/// size on the first row, each text line as a 2-row OSC 66 block.
+/// size on the first row, each text line as an OSC 66 block of the tier's rows.
 fn draw_big_heading(f: &mut Frame, plan: &big_heading::BigHeadingPlan, prefix: Vec<Span<'static>>, area: Rect, is_cursor: bool, theme: &Theme) {
     let bg_style = if is_cursor { Style::default().bg(theme.selection) } else { Style::default() };
     f.buffer_mut().set_style(Rect { x: area.x, y: area.y, width: area.width, height: plan.height().min(area.height) }, bg_style);
     let text_style = heading_text_style(plan.level, theme).patch(bg_style);
     let text_x = area.x.saturating_add(plan.prefix_cols);
     for (index, text) in plan.lines.iter().enumerate() {
-        let y = area.y.saturating_add(index as u16 * big_heading::BIG_ROWS);
+        let y = area.y.saturating_add(index as u16 * plan.tier.rows());
         if index == 0 {
             let marker_area = Rect { x: area.x, y, width: plan.prefix_cols.min(area.width), height: 1 };
             f.render_widget(Paragraph::new(Line::from(prefix.clone())).style(bg_style), marker_area);

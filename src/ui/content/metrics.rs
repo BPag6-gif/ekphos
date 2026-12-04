@@ -15,7 +15,7 @@ pub(super) struct ItemMetrics<'a> {
     pub(super) document: &'a DocumentSnapshot,
     pub(super) tables: &'a [TableMetadata],
     pub(super) link_ranges: &'a [DocumentLinkRange],
-    /// Headings are drawn as 2-row big text (Kitty text sizing); see `big_heading`.
+    /// Headings H1-H3 are drawn as 2-3 row big text (Kitty text sizing); see `big_heading`.
     pub(super) big_headings: bool,
 }
 
