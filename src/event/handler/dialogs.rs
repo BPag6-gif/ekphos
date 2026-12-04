@@ -277,7 +277,7 @@ pub(super) fn handle_create_folder_dialog(app: &mut App, key: crossterm::event::
             if app.create_folder(&name) {
                 app.state.input_buffer.clear();
                 app.state.dialog_error = None;
-                app.state.dialog = DialogState::CreateNoteInFolder;
+                app.state.dialog = DialogState::None;
             }
         }
         DialogCommand::Cancel => {
@@ -824,6 +824,21 @@ mod tests {
             std::thread::yield_now();
         }
         (app, vault)
+    }
+
+    #[test]
+    fn new_folder_dialog_creates_an_empty_folder_without_asking_for_a_first_note() {
+        let (mut app, vault) = task_view_app();
+        app.state.dialog = DialogState::CreateFolder;
+        app.state.input_buffer = "Ideas".to_string();
+        handle_create_folder_dialog(&mut app, key(KeyCode::Enter));
+        let folder = vault.join("Ideas");
+        assert!(folder.is_dir());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "folder must stay empty");
+        assert_eq!(app.state.dialog, DialogState::None);
+        assert_eq!(app.vault.target_folder, None);
+        let selected = &app.vault.sidebar_items[app.vault.selected_sidebar_index];
+        assert!(matches!(&selected.kind, crate::app::SidebarItemKind::Folder(f) if f.path == folder), "new folder is visible and selected");
     }
 
     #[test]

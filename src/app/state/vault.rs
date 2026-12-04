@@ -535,8 +535,14 @@ impl App {
             return false;
         }
         if fs::create_dir(&folder_path).is_ok() {
-            self.vault.target_folder = Some(folder_path);
+            // Reveal the new (empty) folder: expand its parent, reload, select it.
+            self.vault.folder_states.insert(parent_path, true);
+            self.vault.target_folder = None;
             self.state.dialog_error = None;
+            self.load_notes_from_dir();
+            if let Some(idx) = self.vault.sidebar_items.iter().position(|item| matches!(&item.kind, SidebarItemKind::Folder(folder) if folder.path == folder_path)) {
+                self.vault.selected_sidebar_index = idx;
+            }
             true
         } else {
             self.state.dialog_error = Some("Failed to create folder".to_string());
