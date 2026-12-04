@@ -299,6 +299,7 @@ impl AppBuilder {
 mod attachments;
 mod diagrams;
 mod document;
+pub(crate) use document::{parse_markdown_block, ParsedBlock};
 mod editing;
 mod graph_state;
 mod lifecycle;

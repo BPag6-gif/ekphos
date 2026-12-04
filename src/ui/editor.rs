@@ -26,6 +26,9 @@ pub struct EditorView<'a> {
     pub editing_mode: EditingMode,
     pub keymap: &'a Keymap,
     pub zen_mode: bool,
+    /// The text area was already drawn by the live editor (`content::render_live_editor`); draw only the
+    /// chrome (zen status line, accent bar, cursor, overflow markers, scrollbar).
+    pub live: bool,
 }
 
 pub fn editor_layout(zen_mode: bool, style: StyleMode, area: Rect) -> EditorLayout {
@@ -55,7 +58,9 @@ pub fn render_editor(f: &mut Frame, view: EditorView<'_>, layout: EditorLayout) 
     if view.zen_mode {
         render_zen_status_line(f, &view, Rect { x: editor_area.x, y: editor_area.y.saturating_sub(2), width: editor_area.width, height: 1 });
     }
-    f.render_widget(&**view.editor, editor_area);
+    if !view.live {
+        f.render_widget(&**view.editor, editor_area);
+    }
     if !view.zen_mode && view.config.style.is_flat() {
         render_accent_bar(f, editor_area, view.editor.block_accent, panel_surface(view.config, view.theme, SurfaceKind::Content));
     }

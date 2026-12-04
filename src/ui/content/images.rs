@@ -264,6 +264,28 @@ fn cached_math_text(app: &mut App, preamble: &str, preamble_hash: u64, latex: &s
     rows
 }
 
+/// Unicode rendering of display math `latex` for a block whose body is indented `offset` columns.
+pub(super) fn text_math_block(app: &mut App, preamble: (&str, u64), latex: &str, offset: u16, viewport: Size) -> MathBlockRenderState {
+    let (preamble, preamble_hash) = preamble;
+    let max_rows = usize::from(viewport.height.saturating_sub(2).max(1));
+    let available_width = usize::from(viewport.width.saturating_sub(6).saturating_sub(offset).max(1));
+    let mut rows = cached_math_text(app, preamble, preamble_hash, latex, true);
+    if rows.iter().any(|row| crate::core::latex_unicode::display_width(row) > available_width) {
+        let flat = cached_math_text(app, preamble, preamble_hash, latex, false);
+        rows = std::sync::Arc::new(crate::core::latex_unicode::wrap_text(&flat[0], available_width));
+    }
+    if rows.len() > max_rows {
+        rows = std::sync::Arc::new(rows[..max_rows].to_vec());
+    }
+    MathBlockRenderState::Text { rows }
+}
+
+/// Unicode rendering of inline math `latex`, flowing as text.
+pub(super) fn text_inline_math(app: &mut App, preamble: (&str, u64), latex: &str) -> std::sync::Arc<str> {
+    let rows = cached_math_text(app, preamble.0, preamble.1, latex, false);
+    std::sync::Arc::from(rows[0].as_str())
+}
+
 fn prepare_math_text(app: &mut App, math: DocumentMath, preamble: &str, viewport: Size) -> (Vec<Option<MathBlockRenderState>>, Vec<Vec<InlineMathRenderState>>) {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -272,24 +294,13 @@ fn prepare_math_text(app: &mut App, math: DocumentMath, preamble: &str, viewport
     let mut blocks = vec![None; app.document.content_items.len()];
     let mut inline = vec![Vec::new(); app.document.content_items.len()];
     app.images.inline_math_text.clear();
-    let max_rows = usize::from(viewport.height.saturating_sub(2).max(1));
     for (item_index, latex, offset) in math.blocks {
-        let available_width = usize::from(viewport.width.saturating_sub(6).saturating_sub(offset).max(1));
-        let mut rows = cached_math_text(app, preamble, preamble_hash, &latex, true);
-        if rows.iter().any(|row| crate::core::latex_unicode::display_width(row) > available_width) {
-            let flat = cached_math_text(app, preamble, preamble_hash, &latex, false);
-            rows = std::sync::Arc::new(crate::core::latex_unicode::wrap_text(&flat[0], available_width));
-        }
-        if rows.len() > max_rows {
-            rows = std::sync::Arc::new(rows[..max_rows].to_vec());
-        }
-        blocks[item_index] = Some(MathBlockRenderState::Text { rows });
+        blocks[item_index] = Some(text_math_block(app, (preamble, preamble_hash), &latex, offset, viewport));
     }
     for (item_index, expressions) in math.inline {
         let mut texts = Vec::with_capacity(expressions.len());
         for (latex, _) in expressions {
-            let rows = cached_math_text(app, preamble, preamble_hash, &latex, false);
-            let text: std::sync::Arc<str> = std::sync::Arc::from(rows[0].as_str());
+            let text = text_inline_math(app, (preamble, preamble_hash), &latex);
             inline[item_index].push(InlineMathRenderState::Text(text.clone()));
             texts.push(text);
         }

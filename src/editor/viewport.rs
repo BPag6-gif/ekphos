@@ -10,6 +10,8 @@ use std::cell::Ref;
 pub struct EditorRows<'a> {
     editor: &'a Editor,
     cache: Option<Ref<'a, WrapCache>>,
+    /// Live mode: rendered blocks carry their rendered height (see `LiveRows`); overrides `cache`.
+    live: Option<&'a LiveRows>,
 }
 
 impl RowGeometry for EditorRows<'_> {
@@ -20,6 +22,9 @@ impl RowGeometry for EditorRows<'_> {
     fn unit_height(&self, unit: usize) -> usize {
         if self.editor.is_row_hidden(unit) {
             return 0;
+        }
+        if let Some(live) = self.live {
+            return live.height(unit);
         }
         self.cache.as_ref().map_or(1, |cache| cache.height(unit))
     }
@@ -35,6 +40,9 @@ impl RowGeometry for EditorRows<'_> {
     fn bar_extent(&self, unit: usize) -> (usize, usize) {
         let before = |unit: usize| -> usize {
             let unit = unit.min(self.unit_count());
+            if let Some(live) = self.live {
+                return live.rows_before(unit) - self.editor.hidden_rows_before(unit, |start, end| live.rows_before(end) - live.rows_before(start));
+            }
             match &self.cache {
                 Some(cache) => cache.rows_before(unit) - self.editor.hidden_rows_before(unit, |start, end| cache.rows_before(end) - cache.rows_before(start)),
                 None => unit - self.editor.hidden_rows_before(unit, |start, end| end - start),
@@ -51,14 +59,69 @@ impl Editor {
     }
 
     pub fn rows(&self) -> EditorRows<'_> {
+        if let Some(live) = self.live_rows.as_ref().filter(|live| live.line_count() == self.buffer.line_count()) {
+            return EditorRows { editor: self, cache: None, live: Some(live) };
+        }
+        self.source_rows()
+    }
+
+    /// The source geometry (wrapped line heights), ignoring any live layout.
+    fn source_rows(&self) -> EditorRows<'_> {
         if !self.wrap_active() {
-            return EditorRows { editor: self, cache: None };
+            return EditorRows { editor: self, cache: None, live: None };
         }
         let key = WrapKey { revision: self.buffer.revision(), width: self.wrap_content_width(), tab_width: self.tab_width, lines: self.buffer.line_count() };
         if !self.wrap_cache.borrow().is_current(key) {
             self.wrap_cache.borrow_mut().rebuild(key, self.buffer.iter_lines());
         }
-        EditorRows { editor: self, cache: Some(self.wrap_cache.borrow()) }
+        EditorRows { editor: self, cache: Some(self.wrap_cache.borrow()), live: None }
+    }
+
+    /// Buffer revision: changes on every edit (keys caches of derived layouts).
+    pub fn revision(&self) -> u64 {
+        self.buffer.revision()
+    }
+
+    /// Install (or clear) the live editor's row geometry. Its line count must match the buffer; a stale
+    /// layout (the buffer changed line count since) is ignored until the UI sets a fresh one.
+    pub fn set_live_rows(&mut self, rows: Option<LiveRows>) {
+        self.live_rows = rows;
+    }
+
+    pub fn live_rows(&self) -> Option<&LiveRows> {
+        self.live_rows.as_ref().filter(|live| live.line_count() == self.buffer.line_count())
+    }
+
+    /// Screen rows logical line `row` takes as source text (its wrapped height), whatever the live layout says.
+    pub fn source_line_height(&self, row: usize) -> usize {
+        self.source_rows().unit_height(row)
+    }
+
+    /// Source lines `(first, last)` that must stay raw in live mode: the cursor line and every selected line.
+    pub fn live_raw_span(&self) -> (usize, usize) {
+        let row = self.cursor.pos().row;
+        let (mut low, mut high) = (row, row);
+        let mut include = |start: usize, end: usize| {
+            low = low.min(start);
+            high = high.max(end);
+        };
+        if let Some((start, end)) = self.effective_selection_range() {
+            include(start.row, end.row);
+        }
+        if let Some((anchor, current)) = self.visual_line_selection {
+            include(anchor.min(current), anchor.max(current));
+        }
+        if let Some((anchor, current)) = self.visual_block_selection {
+            include(anchor.row.min(current.row), anchor.row.max(current.row));
+        }
+        if let (Some((first, _)), Some((_, last))) = (self.helix_render_ranges.first(), self.helix_render_ranges.last()) {
+            include(first.row, last.row);
+        }
+        if let (Some(first), Some(last)) = (self.helix_render_heads.first(), self.helix_render_heads.last()) {
+            include(first.row, last.row);
+        }
+        let last_line = self.buffer.line_count().saturating_sub(1);
+        (low.min(last_line), high.min(last_line))
     }
 
     /// Screen rows of logical line `row` (0 when it is folded away).
@@ -178,6 +241,9 @@ impl Editor {
         if (target_row, target_wrap_row) == (row, wrap_row) {
             return None;
         }
+        if let Some(target) = self.live_rows().and_then(|live| live.target(target_row, target_wrap_row)) {
+            return Some((target.line, target.col.min(self.buffer.line_len(target.line))));
+        }
         let target_col = if wrapped {
             let preferred_x = self.preferred_visual_x.unwrap_or(x);
             self.col_at_visual_pos(target_row, target_wrap_row, preferred_x, self.wrap_content_width())
@@ -198,6 +264,13 @@ impl Editor {
             let last_row = self.last_visible_row();
             return (last_row, self.buffer.line_len(last_row));
         };
+        if let Some(target) = self.live_rows().and_then(|live| live.target(row, wrap_row)) {
+            let col = match target.exact_x {
+                Some(x) if visual_x >= x => target.col + (visual_x - x),
+                _ => target.col,
+            };
+            return (target.line, col.min(self.buffer.line_len(target.line)));
+        }
         if !self.wrap_active() {
             return (row, visual_x + self.h_scroll_offset);
         }

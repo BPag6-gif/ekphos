@@ -20,6 +20,8 @@ mod edit;
 mod event_loop;
 mod graph;
 mod helix;
+#[cfg(test)]
+mod live_editor_tests;
 mod mouse;
 #[cfg(test)]
 mod scroll_tests;

@@ -47,7 +47,7 @@ fn main_layout_constraints(zen_mode: bool, sidebar_collapsed: bool, outline_coll
 }
 
 pub(crate) use content::{content_item_click_col, graphics_fallback};
-pub use content::render_content;
+pub use content::{render_content, LiveEditorState};
 pub use dialogs::{
     render_changelog_dialog, render_create_document_dialog, render_create_folder_dialog, render_create_note_in_folder_dialog, render_create_wiki_note_dialog, render_delete_confirm_dialog, render_delete_folder_confirm_dialog, render_directory_not_found_dialog, render_editor_mode_selector,
     render_empty_directory_dialog, render_help_dialog, render_keybinding_warning, render_onboarding_dialog, render_rename_folder_dialog, render_rename_note_dialog, render_unsaved_changes_dialog, render_welcome_dialog,
@@ -81,8 +81,18 @@ pub fn render(f: &mut Frame, app: &mut App) {
             let layout = editor::editor_layout(app.state.zen_mode, app.state.config.style, chunks[1]);
             app.editor.editor_area = layout.area;
             app.editor.set_view_size(layout.inner_width, layout.inner_height);
+            content::prepare_live_editor(app, layout);
             app.update_editor_scroll(layout.inner_height);
-            editor::render_editor(f, editor::EditorView { theme: &app.state.theme, config: &app.state.config, editor: &app.editor, editing_mode: app.state.config.editor.mode, keymap: &app.state.keymap, zen_mode: app.state.zen_mode }, layout);
+            let live = content::live_editor_active(app);
+            if live && content::prepare_live_editor(app, layout) && !app.editor_scroll_detached() {
+                // The cursor moved into another block: follow it on the re-laid-out geometry.
+                app.editor.update_scroll(layout.inner_height);
+                app.editor.editor_scroll_top = app.editor.scroll_offset();
+            }
+            if live {
+                content::render_live_editor(f, app, layout);
+            }
+            editor::render_editor(f, editor::EditorView { theme: &app.state.theme, config: &app.state.config, editor: &app.editor, editing_mode: app.state.config.editor.mode, keymap: &app.state.keymap, zen_mode: app.state.zen_mode, live }, layout);
         }
     }
     let outline = render_outline(f, OutlineView { theme: &app.state.theme, config: &app.state.config, document: &app.document, snapshot: app.document(), editor: &app.editor, focus: app.state.focus, minimized: app.is_outline_minimized() }, chunks[2]);
@@ -678,7 +688,7 @@ mod tests {
                 let layout = editor::EditorLayout { area, inner_width: 0, inner_height: 0 };
                 fixture.app.editor.editor_area = area;
                 fixture.app.editor.set_view_size(0, 0);
-                editor::render_editor(frame, editor::EditorView { theme: &fixture.app.state.theme, config: &fixture.app.state.config, editor: &fixture.app.editor, editing_mode: fixture.app.state.config.editor.mode, keymap: &fixture.app.state.keymap, zen_mode: false }, layout);
+                editor::render_editor(frame, editor::EditorView { theme: &fixture.app.state.theme, config: &fixture.app.state.config, editor: &fixture.app.editor, editing_mode: fixture.app.state.config.editor.mode, keymap: &fixture.app.state.keymap, zen_mode: false, live: false }, layout);
             })
             .unwrap();
 

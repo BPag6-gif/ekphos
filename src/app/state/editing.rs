@@ -113,18 +113,40 @@ impl App {
     /// The per-frame editor scroll: the wheel total queued since the last frame moves the viewport (the same
     /// `row_viewport::apply_wheel` the rendered note uses) and the cursor is pulled inside it; then keyboard cursor
     /// moves scroll the minimum to keep the cursor in view.
+    ///
+    /// Live (WYSIWYG) mode is the exception: a rendered block reflows to its source height when the cursor
+    /// enters it, so pulling the cursor along would shift the content under the wheel. There the wheel moves
+    /// only the viewport (tracking it 1:1) and the viewport follows the cursor again once the cursor or the
+    /// text changes.
     pub fn update_editor_scroll(&mut self, view_height: usize) {
         self.editor.editor_view_height = view_height;
         if let Some(delta) = self.editor.wheel.take() {
             self.editor.scroll_rows(delta);
-            self.pull_editor_cursor_into_view();
+            if self.editor.live_rows().is_some() {
+                self.editor.live_scroll_detached = Some((self.editor.cursor(), self.editor.revision()));
+            } else {
+                self.pull_editor_cursor_into_view();
+            }
         }
-        self.editor.update_scroll(view_height);
+        if !self.editor_scroll_detached() {
+            self.editor.update_scroll(view_height);
+        }
         self.editor.editor_scroll_top = self.editor.scroll_offset();
         let rows = self.highlight_row_window();
         if self.editor.mode == Mode::Edit && self.editor.highlight_requested_rows != Some((rows.start, rows.end)) {
             self.request_highlight_update();
         }
+    }
+
+    /// The live editor's viewport was moved by the wheel and the cursor has not moved since (so the viewport
+    /// must not snap back to it). Clears the state once the cursor or the text changed.
+    pub fn editor_scroll_detached(&mut self) -> bool {
+        let current = (self.editor.cursor(), self.editor.revision());
+        let detached = self.editor.live_scroll_detached == Some(current) && self.editor.live_rows().is_some();
+        if !detached {
+            self.editor.live_scroll_detached = None;
+        }
+        detached
     }
 
     /// Move the cursor to the nearest visible row after the viewport moved without it (wheel, `zj`/`zk`).

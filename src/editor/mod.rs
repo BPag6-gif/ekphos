@@ -4,11 +4,13 @@ mod cursor;
 mod helix;
 mod history;
 mod input;
+mod live_rows;
 mod wrap;
 
 pub use clipboard::{Clipboard, ClipboardError, ClipboardResult, MemoryClipboard};
 pub use cursor::{CursorMove, Position};
 pub use input::{process_key, InputAction};
+pub use live_rows::{LiveBlockTargets, LiveRowTarget, LiveRows};
 
 pub use buffer::EditorSnapshot;
 use buffer::TextBuffer;
@@ -371,6 +373,8 @@ pub struct Editor {
     cursor: Cursor,
     history: History,
     wrap_cache: RefCell<WrapCache>,
+    /// Live (WYSIWYG) row geometry set by the UI; `None` = plain source editing.
+    live_rows: Option<LiveRows>,
     /// First visible logical line, and how many of its wrapped rows are scrolled off above the pane.
     scroll_offset: usize,
     scroll_clip: usize,

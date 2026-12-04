@@ -43,173 +43,26 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     let document_tables = &app.document.document_tables;
     let document_link_ranges = &app.document.document_link_ranges;
     let mut scratch = std::mem::take(&mut app.document.content_render_scratch);
-    let calc_wrapped_height = |text: &str, prefix_len: usize| -> u16 {
-        if text.is_empty() || available_width == 0 {
-            return 1;
-        }
-        let content_width = available_width.saturating_sub(prefix_len);
-        if content_width == 0 {
-            return 1;
-        }
-        let mut lines = 1u16;
-        let mut current_line_width = 0usize;
-        for word in text.split_whitespace() {
-            let word_width = cell_visible_width(word);
-            if current_line_width == 0 {
-                if word_width > content_width {
-                    lines += ((word_width - 1) / content_width) as u16;
-                }
-                current_line_width = word_width;
-            } else if current_line_width + 1 + word_width <= content_width {
-                current_line_width += 1 + word_width;
-            } else {
-                lines += 1;
-                if word_width > content_width {
-                    lines += ((word_width - 1) / content_width) as u16;
-                }
-                current_line_width = word_width.min(content_width);
-            }
-        }
-        lines.min(max_item_height)
-    };
-    let calc_inline_math_height = |spans: Vec<Span<'_>>, states: &[InlineMathRenderState]| -> u16 {
-        let wrapped = wrap_line_for_cursor(spans, (inner_area.width as usize).saturating_sub(1), theme);
-        inline_math_visual_height(&wrapped, states).min(max_item_height)
-    };
+    let metrics = ItemMetrics { theme, width: inner_area.width, max_item_height, image_height: standalone_image_height, inline_image_height, document, tables: document_tables, link_ranges: document_link_ranges };
     if scratch.height_generation != app.document.document_generation || scratch.height_width != available_width || scratch.item_text_heights.len() != app.document.content_items.len() {
         let reusable: std::collections::HashMap<u64, u16> = if scratch.height_width == available_width { scratch.item_height_keys.iter().zip(&scratch.item_text_heights).filter_map(|(key, height)| key.map(|key| (key, *height))).collect() } else { std::collections::HashMap::new() };
-        let measure = |idx: usize, item: &ContentItem| -> u16 {
-            match item {
-                ContentItem::TextLine { range, .. } => {
-                    let line = normalize_whitespace(document.slice(*range));
-                    let (prose_source, prefix_len) = unordered_list_parts(&line).map_or((line.as_str(), 4), |(indent, body)| (body, 4 + indent.len()));
-                    if !inline_math[idx].is_empty() {
-                        let mut spans = vec![Span::raw("  ")];
-                        if let Some((indent, body)) = unordered_list_parts(&line) {
-                            if !indent.is_empty() {
-                                spans.push(Span::raw(indent.to_string()));
-                            }
-                            spans.push(Span::raw("• "));
-                            spans.extend(parse_inline_formatting_with_math::<fn(&str) -> bool>(body, theme, None, None, &inline_math[idx]));
-                        } else if let Some(body) = line.strip_prefix("> ") {
-                            spans.push(Span::raw("┃ "));
-                            spans.extend(parse_inline_formatting_with_math::<fn(&str) -> bool>(body, theme, None, None, &inline_math[idx]));
-                        } else {
-                            spans.extend(parse_inline_formatting_with_math::<fn(&str) -> bool>(&line, theme, None, None, &inline_math[idx]));
-                        }
-                        return calc_inline_math_height(spans, &inline_math[idx]);
-                    }
-                    if app.inline_image_count_at(idx) == 0 {
-                        calc_wrapped_height(&inline_math_layout_source(prose_source, &inline_math[idx]), prefix_len)
-                    } else {
-                        let prose_source = prose_source.strip_prefix("> ").unwrap_or(prose_source);
-                        let prose = inline_prose_text_with_math(prose_source, theme, &inline_math[idx]);
-                        if prose.is_empty() {
-                            0
-                        } else {
-                            calc_wrapped_height(&prose, prefix_len)
-                        }
-                    }
-                }
-                ContentItem::TaskItem { text, indent, .. } => {
-                    let text = document.slice(*text);
-                    if !inline_math[idx].is_empty() {
-                        let expanded = expand_tabs(text);
-                        let mut spans = vec![Span::raw("  ")];
-                        if *indent > 0 {
-                            spans.push(Span::raw(task_tree_prefix(*indent as usize, false)));
-                        }
-                        spans.extend([Span::raw("["), Span::raw(" "), Span::raw("]"), Span::raw(" ")]);
-                        spans.extend(parse_inline_formatting_with_math::<fn(&str) -> bool>(&expanded, theme, None, None, &inline_math[idx]));
-                        return calc_inline_math_height(spans, &inline_math[idx]);
-                    }
-                    if app.inline_image_count_at(idx) == 0 {
-                        calc_wrapped_height(&inline_math_layout_source(text, &inline_math[idx]), 6 + *indent as usize)
-                    } else {
-                        let prose = inline_prose_text_with_math(text, theme, &inline_math[idx]);
-                        calc_wrapped_height(&prose, 6 + *indent as usize)
-                    }
-                }
-                ContentItem::Callout { range, .. } => callout_header_height(document.slice(*range), inner_area.width, theme).min(max_item_height),
-                _ => 0,
-            }
-        };
         scratch.item_height_keys.clear();
         scratch.item_height_keys.extend(app.document.content_items.iter().map(|item| item_height_key(document, item)));
         scratch.item_text_heights.clear();
-        scratch.item_text_heights.extend(app.document.content_items.iter().zip(&scratch.item_height_keys).enumerate().map(|(idx, (item, key))| key.and_then(|key| reusable.get(&key).copied()).unwrap_or_else(|| measure(idx, item))));
+        scratch.item_text_heights.extend(app.document.content_items.iter().zip(&scratch.item_height_keys).enumerate().map(|(idx, (item, key))| key.and_then(|key| reusable.get(&key).copied()).unwrap_or_else(|| metrics.text_height(idx, item, &inline_math[idx]))));
         scratch.height_generation = app.document.document_generation;
         scratch.height_width = available_width;
     }
     let item_text_heights = &scratch.item_text_heights;
     let details_states = &app.document.details_open_states;
     let get_item_height = |idx: usize, item: &ContentItem| -> u16 {
-        match item {
-            ContentItem::TextLine { .. } => {
-                let inline_image_count = document_link_ranges.get(idx).map_or(0, |range| range.image_count as usize);
-                if inline_image_count == 0 {
-                    item_text_heights[idx]
-                } else {
-                    item_text_heights[idx].saturating_add(inline_thumbnails_height(inline_image_count, inner_area.width, inline_image_height))
-                }
-            }
-            ContentItem::Callout { .. } => item_text_heights[idx],
-            ContentItem::MathBlock { .. } => math_blocks.get(idx).and_then(Option::as_ref).map_or(3, MathBlockRenderState::height),
-            ContentItem::Image { .. } => standalone_image_height,
-            ContentItem::Diagram { range, .. } => diagram_block_height(diagram_blocks.get(idx).and_then(Option::as_ref), document.slice(*range), diagram_card_width(inner_area.width)).min(max_item_height),
-            ContentItem::CodeLine { range, .. } => code_line_height(document.slice(*range), code_block_highlights.get(&idx), inner_area.width, theme).min(max_item_height),
-            ContentItem::CodeFence { .. } => 1u16,
-            ContentItem::TaskItem { .. } => {
-                let inline_image_count = document_link_ranges.get(idx).map_or(0, |range| range.image_count as usize);
-                if inline_image_count == 0 {
-                    item_text_heights[idx]
-                } else {
-                    item_text_heights[idx].saturating_add(inline_thumbnails_height(inline_image_count, inner_area.width, inline_image_height))
-                }
-            }
-            ContentItem::TableRow { cells, is_separator, table, .. } => {
-                if *is_separator {
-                    1u16
-                } else {
-                    let metadata = document_tables.get(*table as usize);
-                    let column_widths = metadata.map_or(&[][..], |metadata| metadata.column_widths.as_ref());
-                    let n = column_widths.len();
-                    let overhead = 3 + 3 * n;
-                    let budget = (inner_area.width as usize).saturating_sub(overhead);
-                    let natural: Vec<usize> = column_widths.iter().map(|width| *width as usize).collect();
-                    let capped = cap_column_widths(&natural, budget);
-                    let text_color = theme.content.text;
-                    let row_lines = cells
-                        .iter()
-                        .enumerate()
-                        .map(|(i, cell)| {
-                            let w = capped.get(i).copied().unwrap_or(0);
-                            let expanded = expand_tabs(document.slice(*cell));
-                            let mut total: usize = 0;
-                            for logical in split_cell_by_br(&expanded) {
-                                let spans = parse_inline_formatting::<fn(&str) -> bool>(logical, theme, None, None);
-                                total += distribute_spans_across_lines(spans, w, text_color).len();
-                            }
-                            total.max(1)
-                        })
-                        .max()
-                        .unwrap_or(1)
-                        .max(1);
-                    (row_lines as u16).min(max_item_height)
-                }
-            }
-            ContentItem::Details { content_lines, source_line, .. } => {
-                let is_open = details_states.get(&(*source_line as usize)).copied().unwrap_or(false);
-                if is_open {
-                    1 + content_lines.len() as u16
-                } else {
-                    1u16
-                }
-            }
-            ContentItem::FrontmatterLine { .. } => 1u16,
-            ContentItem::FrontmatterDelimiter { .. } => 1u16,
-            ContentItem::TagBadges => 2u16, // 1 line padding + 1 line for tags
-        }
+        let extras = ItemExtras {
+            math: math_blocks.get(idx).and_then(Option::as_ref),
+            diagram: diagram_blocks.get(idx).and_then(Option::as_ref),
+            highlight: code_block_highlights.get(&idx),
+            details_open: matches!(item, ContentItem::Details { source_line, .. } if details_states.get(&(*source_line as usize)).copied().unwrap_or(false)),
+        };
+        metrics.item_height(idx, item, item_text_heights.get(idx).copied().unwrap_or(0), extras)
     };
     let item_count = app.document.content_items.len();
     let view_h = inner_area.height as usize;
@@ -394,7 +247,8 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             }
             ContentItem::Image { path, .. } => {
                 if !skip_images {
-                    render_inline_image_with_cursor(f, app, item_idx, *path, item_rect, viewport, (is_cursor_line, is_hovered));
+                    let path = app.document_slice(*path).to_owned();
+                    render_inline_image_with_cursor(f, app, item_idx, &path, item_rect, viewport, (is_cursor_line, is_hovered));
                 }
             }
             ContentItem::Diagram { range, .. } => {
@@ -505,7 +359,7 @@ fn item_height_key(document: &DocumentSnapshot, item: &ContentItem) -> Option<u6
     Some(hasher.finish())
 }
 
-fn task_has_next_sibling(items: &[ContentItem], item_index: usize, indent: u16) -> bool {
+pub(super) fn task_has_next_sibling(items: &[ContentItem], item_index: usize, indent: u16) -> bool {
     for item in items.iter().skip(item_index + 1) {
         let ContentItem::TaskItem { indent: next_indent, .. } = item else {
             return false;
