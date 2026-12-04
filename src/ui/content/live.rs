@@ -270,7 +270,8 @@ fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, bloc
 
 /// Whether Edit mode draws the live view: the `editor.live_editor` flag (read every frame) on a markdown note.
 pub fn live_editor_active(app: &App) -> bool {
-    app.state.config.editor.live_editor && app.active_document_kind().is_none_or(|kind| kind.is_markdown())
+    // A design file's documentation pane is always live.
+    (app.state.config.editor.live_editor && app.active_document_kind().is_none_or(|kind| kind.is_markdown())) || app.design_view_active()
 }
 
 /// Bring the live layout up to date for this frame and hand its row geometry to the editor. Returns whether

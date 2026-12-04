@@ -63,6 +63,9 @@ pub struct GeneralConfig {
     /// Draw Mermaid diagrams as box-drawing text even when the terminal can show images.
     #[serde(default = "default_text_diagrams")]
     pub text_diagrams: bool,
+    /// Developer mode: design files (`Name.design.md`) open in the ASCII diagram editor and can be created.
+    #[serde(default)]
+    pub developer_mode: bool,
     #[serde(default = "default_sidebar_width_percent")]
     pub sidebar_width_percent: i64,
     #[serde(default = "default_outline_width_percent")]
@@ -287,6 +290,7 @@ impl Default for GeneralConfig {
             inline_latex_height: default_inline_latex_height(),
             diagram_height: default_diagram_height(),
             text_diagrams: default_text_diagrams(),
+            developer_mode: false,
             sidebar_width_percent: default_sidebar_width_percent(),
             outline_width_percent: default_outline_width_percent(),
             sidebar_collapsed: default_sidebar_collapsed(),

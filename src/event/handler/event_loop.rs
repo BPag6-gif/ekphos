@@ -79,6 +79,7 @@ pub fn run_app(terminal: &mut Terminal<CrosstermBackend<Box<dyn io::Write>>>, ap
         if background.has_work {
             if event::poll(background.poll_timeout)? {
                 if process_events(terminal, app, &mut needs_render)? {
+                    app.flush_design();
                     return Ok(());
                 }
             } else if app.editor.mouse_button_held && app.editor.mode == Mode::Edit && (app.editor.has_selection() || (app.state.config.editor.mode == EditingMode::Helix && app.editor.helix_primary().is_some_and(|selection| selection.anchor != selection.head))) {
@@ -86,6 +87,7 @@ pub fn run_app(terminal: &mut Terminal<CrosstermBackend<Box<dyn io::Write>>>, ap
                 needs_render = true;
             }
         } else if process_events(terminal, app, &mut needs_render)? {
+            app.flush_design();
             return Ok(());
         }
     }

@@ -86,12 +86,26 @@ impl CellRect {
 enum Drag {
     /// Box / Line / Arrow / Erase: the shape between the press and the pointer. `horizontal_first` is latched
     /// from the first movement away from the press (the line's first leg follows the drag direction).
-    Shape { start: Pos, end: Pos, horizontal_first: Option<bool>, flip: bool },
-    Freeform { last: Pos },
+    Shape {
+        start: Pos,
+        end: Pos,
+        horizontal_first: Option<bool>,
+        flip: bool,
+    },
+    Freeform {
+        last: Pos,
+    },
     /// Rubber-band selection.
-    Band { start: Pos },
+    Band {
+        start: Pos,
+    },
     /// Dragging the selected cells.
-    Move { grab: Pos, rect: CellRect, cells: Vec<(Pos, char)>, delta: Pos },
+    Move {
+        grab: Pos,
+        rect: CellRect,
+        cells: Vec<(Pos, char)>,
+        delta: Pos,
+    },
 }
 
 /// Where typed text goes, and the column Enter returns to.

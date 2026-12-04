@@ -299,6 +299,8 @@ impl AppBuilder {
 }
 
 mod attachments;
+mod design_state;
+pub use design_state::*;
 mod diagrams;
 mod document;
 pub(crate) use document::{parse_markdown_block, ParsedBlock};

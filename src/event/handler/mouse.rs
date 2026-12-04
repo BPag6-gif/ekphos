@@ -98,6 +98,9 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
         handle_task_view_mouse(app, mouse);
         return;
     }
+    if handle_design_mouse(app, mouse) {
+        return;
+    }
     if app.editor.mode == Mode::Edit {
         handle_edit_mode_mouse(app, mouse);
         return;
@@ -390,7 +393,7 @@ fn handle_structured_document_mouse(app: &mut App, mouse: crossterm::event::Mous
                 _ => false,
             }
         }
-        Some(crate::vault::VaultFileKind::Markdown) | None => false,
+        Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design) | None => false,
     }
 }
 

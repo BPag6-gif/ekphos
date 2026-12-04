@@ -30,12 +30,17 @@ impl App {
 
     /// Sidebar rows reachable by keyboard: every item, then the `SidebarAction` rows.
     pub fn sidebar_row_count(&self) -> usize {
-        self.vault.sidebar_items.len() + SidebarAction::ALL.len()
+        self.vault.sidebar_items.len() + self.sidebar_actions().len()
     }
 
     /// The action row at a sidebar row index, if it is one.
     pub fn sidebar_action_at(&self, index: usize) -> Option<SidebarAction> {
-        index.checked_sub(self.vault.sidebar_items.len()).and_then(|offset| SidebarAction::ALL.get(offset).copied())
+        index.checked_sub(self.vault.sidebar_items.len()).and_then(|offset| self.sidebar_actions().get(offset).copied())
+    }
+
+    /// The create icons currently on the action row (design files need developer mode).
+    pub fn sidebar_actions(&self) -> &'static [SidebarAction] {
+        SidebarAction::visible(self.state.config.general.developer_mode)
     }
 
     /// Open the create dialog for a sidebar action, targeting the folder of the current selection (vault root on action rows).
@@ -50,6 +55,8 @@ impl App {
         self.state.dialog = match action {
             SidebarAction::NewFolder => DialogState::CreateFolder,
             SidebarAction::NewFile => DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown),
+            SidebarAction::NewDesign if self.state.config.general.developer_mode => DialogState::CreateDocument(crate::vault::VaultFileKind::Design),
+            SidebarAction::NewDesign => return,
         };
     }
 

@@ -384,7 +384,7 @@ pub fn render_create_document_dialog(f: &mut Frame, app: &App, kind: crate::vaul
     let dialog_area = Rect { x: (area.width.saturating_sub(dialog_width)) / 2, y: (area.height.saturating_sub(dialog_height)) / 2, width: dialog_width, height: dialog_height };
     f.render_widget(Clear, dialog_area);
     let mut type_spans = vec![Span::styled("Type: ", Style::default().fg(theme.foreground))];
-    for candidate in [crate::vault::VaultFileKind::Markdown, crate::vault::VaultFileKind::Canvas, crate::vault::VaultFileKind::Base] {
+    for &candidate in crate::vault::VaultFileKind::creatable(app.state.config.general.developer_mode || kind == crate::vault::VaultFileKind::Design) {
         let style = if candidate == kind { Style::default().fg(theme.background).bg(theme.selection).add_modifier(Modifier::BOLD) } else { Style::default().fg(theme.muted) };
         type_spans.push(Span::styled(format!(" {} ", candidate.display_name()), style));
         type_spans.push(Span::raw(" "));

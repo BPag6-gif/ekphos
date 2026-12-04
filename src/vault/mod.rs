@@ -30,11 +30,17 @@ pub enum VaultFileKind {
     Markdown,
     Base,
     Canvas,
+    /// `Name.design.md`: a Markdown note led by an ```` ```asciiflow ```` drawing (see `crate::design`).
+    /// Markdown everywhere (search, links, graph); the design editor replaces the panes in developer mode.
+    Design,
 }
 
 impl VaultFileKind {
+    pub const DESIGN_SUFFIX: &'static str = ".design.md";
+
     pub fn from_path(path: &Path) -> Option<Self> {
         match path.extension().and_then(|extension| extension.to_str()) {
+            Some("md") if path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.len() > Self::DESIGN_SUFFIX.len() && name.ends_with(Self::DESIGN_SUFFIX)) => Some(Self::Design),
             Some("md") => Some(Self::Markdown),
             Some("base") => Some(Self::Base),
             Some("canvas") => Some(Self::Canvas),
@@ -47,6 +53,7 @@ impl VaultFileKind {
             Self::Markdown => "md",
             Self::Base => "base",
             Self::Canvas => "canvas",
+            Self::Design => "design.md",
         }
     }
 
@@ -55,11 +62,21 @@ impl VaultFileKind {
             Self::Markdown => "Note",
             Self::Base => "Base",
             Self::Canvas => "Canvas",
+            Self::Design => "Design",
+        }
+    }
+
+    /// The kinds the create dialog offers, in its order (design files only in developer mode).
+    pub const fn creatable(developer_mode: bool) -> &'static [Self] {
+        if developer_mode {
+            &[Self::Markdown, Self::Canvas, Self::Base, Self::Design]
+        } else {
+            &[Self::Markdown, Self::Canvas, Self::Base]
         }
     }
 
     pub const fn is_markdown(self) -> bool {
-        matches!(self, Self::Markdown)
+        matches!(self, Self::Markdown | Self::Design)
     }
 }
 

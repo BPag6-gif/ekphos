@@ -251,10 +251,24 @@ pub struct SidebarItem {
 pub enum SidebarAction {
     NewFolder,
     NewFile,
+    /// Developer mode only: create a design file (`Name.design.md`).
+    NewDesign,
 }
 
 impl SidebarAction {
+    /// The always-present create icons.
     pub const ALL: [SidebarAction; 2] = [SidebarAction::NewFolder, SidebarAction::NewFile];
+    /// The row with developer mode on.
+    pub const DEVELOPER: [SidebarAction; 3] = [SidebarAction::NewFolder, SidebarAction::NewFile, SidebarAction::NewDesign];
+
+    /// The create icons shown on the sidebar's action row.
+    pub fn visible(developer_mode: bool) -> &'static [SidebarAction] {
+        if developer_mode {
+            &Self::DEVELOPER
+        } else {
+            &Self::ALL
+        }
+    }
 
     /// Cells between adjacent action icons on their shared row.
     pub const GAP: u16 = 1;
@@ -263,6 +277,7 @@ impl SidebarAction {
         match self {
             SidebarAction::NewFolder => crate::ui::icons::NEW_FOLDER,
             SidebarAction::NewFile => crate::ui::icons::NEW_FILE,
+            SidebarAction::NewDesign => crate::ui::icons::NEW_DESIGN,
         }
     }
 }

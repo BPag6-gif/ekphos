@@ -2,6 +2,7 @@ mod base_view;
 mod canvas_view;
 mod content;
 mod context_menu;
+mod design_view;
 mod diagram_viewer;
 mod dialogs;
 mod editor;
@@ -73,11 +74,18 @@ pub fn render(f: &mut Frame, app: &mut App) {
     let main_constraints = main_layout_constraints(app.state.zen_mode, app.state.sidebar_collapsed, app.state.outline_collapsed, app.state.config.effective_sidebar_width_percent(), app.state.config.effective_outline_width_percent());
     let chunks = Layout::default().direction(Direction::Horizontal).constraints(main_constraints).split(vertical_chunks[0]);
     let sidebar_render = render_sidebar(f, SidebarView { theme: &app.state.theme, config: &app.state.config, vault: &app.vault, search: &app.search, focus: app.state.focus, mode: app.editor.mode, minimized: app.is_sidebar_minimized() }, chunks[0]);
+    app.sync_design_view();
+    let design_view = app.design_loaded();
     match app.editor.mode {
+        // Developer mode design file: the canvas replaces the content pane, the documentation editor the outline.
+        _ if design_view => {
+            design_view::render_documentation(f, app, chunks[2]);
+            design_view::render_design_view(f, app, chunks[1]);
+        }
         Mode::Normal => match app.active_document_kind() {
             Some(crate::vault::VaultFileKind::Base) => base_view::render_base_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Canvas) => canvas_view::render_canvas_view(f, app, chunks[1]),
-            Some(crate::vault::VaultFileKind::Markdown) | None => render_content(f, app, chunks[1]),
+            Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design) | None => render_content(f, app, chunks[1]),
         },
         Mode::Edit => {
             let layout = editor::editor_layout(app.state.zen_mode, app.state.config.style, chunks[1]);
@@ -97,14 +105,16 @@ pub fn render(f: &mut Frame, app: &mut App) {
             editor::render_editor(f, editor::EditorView { theme: &app.state.theme, config: &app.state.config, editor: &app.editor, editing_mode: app.state.config.editor.mode, keymap: &app.state.keymap, zen_mode: app.state.zen_mode, live }, layout);
         }
     }
-    let outline = render_outline(f, OutlineView { theme: &app.state.theme, config: &app.state.config, document: &app.document, snapshot: app.document(), editor: &app.editor, focus: app.state.focus, minimized: app.is_outline_minimized() }, chunks[2]);
+    if !design_view {
+        let outline = render_outline(f, OutlineView { theme: &app.state.theme, config: &app.state.config, document: &app.document, snapshot: app.document(), editor: &app.editor, focus: app.state.focus, minimized: app.is_outline_minimized() }, chunks[2]);
+        app.state.outline_area = outline.area;
+        app.document.outline_scroll_anchor = outline.state.selected();
+        app.document.outline_state = outline.state;
+    }
     app.state.sidebar_area = sidebar_render.area;
     app.state.sidebar_action_rects = sidebar_render.action_rects;
     app.vault.sidebar_scroll = sidebar_render.scroll;
     app.vault.sidebar_scroll_anchor = Some(app.vault.selected_sidebar_index);
-    app.state.outline_area = outline.area;
-    app.document.outline_scroll_anchor = outline.state.selected();
-    app.document.outline_state = outline.state;
     app.state.footer.button_rects = render_status_bar(f, app, vertical_chunks[1]);
     match app.state.dialog {
         DialogState::Onboarding => render_onboarding_dialog(f, app),

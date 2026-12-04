@@ -460,6 +460,7 @@ impl App {
         let name = name.trim();
         let suffix = format!(".{}", kind.extension());
         let name = name.strip_suffix(&suffix).unwrap_or(name).trim();
+        let name = if kind == crate::vault::VaultFileKind::Design { name.strip_suffix(".design").unwrap_or(name).trim() } else { name };
         if name.is_empty() {
             self.state.dialog_error = Some("Document name cannot be empty".to_string());
             return false;
@@ -486,6 +487,7 @@ impl App {
             },
             crate::vault::VaultFileKind::Canvas => "{\n  \"nodes\": [],\n  \"edges\": []\n}\n".to_string(),
             crate::vault::VaultFileKind::Base => "views:\n  - type: table\n    name: Table\n".to_string(),
+            crate::vault::VaultFileKind::Design => crate::design::format::new_file_contents(),
         };
         if let Err(error) = crate::vault::save_note(&file_path, &content) {
             self.state.dialog_error = Some(format!("Unable to create {}: {error}", kind.display_name().to_ascii_lowercase()));

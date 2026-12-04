@@ -14,6 +14,7 @@ use crate::vim::command::{parse_command, Command};
 use crate::vim::{FindState, PendingFind, PendingMacro, PendingMark, TextObject, TextObjectScope, VimInputMode, VimMode};
 
 mod commands;
+mod design;
 mod diagram;
 mod dialogs;
 mod edit;
@@ -32,6 +33,7 @@ mod vim_modes;
 mod vim_normal;
 
 use commands::*;
+use design::*;
 use diagram::*;
 use dialogs::*;
 use edit::*;

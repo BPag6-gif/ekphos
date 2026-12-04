@@ -24,6 +24,8 @@ pub struct App {
 pub struct StructuredDocumentState {
     pub base: BaseViewState,
     pub canvas: CanvasViewState,
+    /// The open design file's editor state (developer mode).
+    pub design: DesignViewState,
     pub(crate) parse_key: Option<(NoteId, u64, u64)>,
     pub(crate) last_vault_poll: std::time::Instant,
     pub(crate) vault_signature: u64,
@@ -32,7 +34,7 @@ pub struct StructuredDocumentState {
 
 impl StructuredDocumentState {
     pub(crate) fn new(now: std::time::Instant) -> Self {
-        Self { base: BaseViewState::default(), canvas: CanvasViewState::default(), parse_key: None, last_vault_poll: now, vault_signature: 0, base_worker: super::structured::BaseWorker::new() }
+        Self { base: BaseViewState::default(), canvas: CanvasViewState::default(), design: DesignViewState::default(), parse_key: None, last_vault_poll: now, vault_signature: 0, base_worker: super::structured::BaseWorker::new() }
     }
 }
 
