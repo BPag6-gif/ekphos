@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 12_736_343_040_251_820_812);
+        assert_eq!(fixture.hash(100, 30), 1_750_676_257_067_551_887);
     }
 
     #[test]
@@ -285,14 +285,14 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [3_242_509_773_644_711_412, 3_600_161_194_190_095_256, 12_736_343_040_251_820_812, 18_173_099_850_696_041_580]);
+        assert_eq!(actual, [3_242_509_773_644_711_412, 1_580_986_433_817_866_333, 1_750_676_257_067_551_887, 12_505_602_981_858_314_735]);
     }
 
     #[test]
     fn golden_edit_view_80x24() {
         let mut fixture = GoldenApp::new();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 10_751_165_526_405_196_138);
+        assert_eq!(fixture.hash(80, 24), 13_778_227_908_602_892_601);
     }
 
     #[test]
@@ -531,14 +531,14 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 12_516_384_041_637_751_816);
+        assert_eq!(fixture.hash(100, 30), 12_992_306_443_904_253_939);
     }
 
     #[test]
     fn golden_edit_view_flat_80x24() {
         let mut fixture = flat_fixture();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 6_053_079_092_675_723_795);
+        assert_eq!(fixture.hash(80, 24), 4_552_092_421_207_397_962);
     }
 
     #[test]
@@ -593,6 +593,19 @@ mod tests {
             })
             .unwrap();
         terminal.backend().buffer().clone()
+    }
+
+    #[test]
+    fn note_icons_use_the_active_theme_accent() {
+        let mut fixture = GoldenApp::new();
+        let icon_fg = |buffer: &ratatui::buffer::Buffer| buffer.content().iter().find(|cell| cell.symbol() == crate::ui::icons::NOTE).map(|cell| cell.fg);
+        let before = draw(&mut fixture, 100, 30);
+        assert_eq!(icon_fg(&before), Some(fixture.app.state.theme.primary));
+        let first_accent = fixture.app.state.theme.primary;
+        fixture.app.cycle_theme(true);
+        let after = draw(&mut fixture, 100, 30);
+        assert_eq!(icon_fg(&after), Some(fixture.app.state.theme.primary), "icon follows the new theme");
+        assert_ne!(fixture.app.state.theme.primary, first_accent, "the switch changed the accent");
     }
 
     fn row_text(buffer: &ratatui::buffer::Buffer, y: u16) -> String {
@@ -712,7 +725,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 8_360_329_913_446_686_844);
+        assert_eq!(fixture.hash(100, 36), 8_754_802_316_428_525_249);
     }
 
     #[test]
@@ -1208,7 +1221,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 7_766_181_429_920_747_373);
+        assert_eq!(fixture.hash(100, 30), 10_937_142_100_916_447_870);
     }
 
     #[test]
@@ -1216,7 +1229,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 5_878_270_675_040_488_316);
+        assert_eq!(fixture.hash(72, 22), 6_426_278_027_186_605_741);
     }
 
     #[test]
