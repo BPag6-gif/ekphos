@@ -21,7 +21,7 @@ impl Editor {
             self.folded_headings.insert(row);
         }
         self.invalidate_fold_projection();
-        self.scroll_offset = self.normalize_scroll_row(self.scroll_offset);
+        self.set_scroll_row(self.normalize_scroll_row(self.scroll_offset));
         self.ensure_cursor_visible();
         true
     }
@@ -35,7 +35,7 @@ impl Editor {
             return false;
         }
         self.invalidate_fold_projection();
-        self.scroll_offset = self.normalize_scroll_row(self.scroll_offset);
+        self.set_scroll_row(self.normalize_scroll_row(self.scroll_offset));
         self.ensure_cursor_visible();
         true
     }
@@ -50,7 +50,7 @@ impl Editor {
         if let Some(parent) = self.enclosing_folded_heading(cursor_row) {
             self.cursor.move_to(parent, self.buffer.line_len(parent));
         }
-        self.scroll_offset = self.normalize_scroll_row(self.scroll_offset);
+        self.set_scroll_row(self.normalize_scroll_row(self.scroll_offset));
         self.ensure_cursor_visible();
         count
     }
@@ -191,7 +191,7 @@ impl Editor {
     pub(super) fn reconcile_fold_anchors(&mut self) {
         self.invalidate_fold_projection();
         if self.folded_headings.is_empty() {
-            self.scroll_offset = self.scroll_offset.min(self.buffer.line_count().saturating_sub(1));
+            self.set_scroll_row(self.scroll_offset.min(self.buffer.line_count().saturating_sub(1)));
             return;
         }
         self.ensure_fold_projection();
@@ -212,7 +212,7 @@ impl Editor {
         };
         self.folded_headings = valid;
         self.invalidate_fold_projection();
-        self.scroll_offset = self.normalize_scroll_row(self.scroll_offset);
+        self.set_scroll_row(self.normalize_scroll_row(self.scroll_offset));
     }
 
     fn enclosing_folded_heading(&self, row: usize) -> Option<usize> {
@@ -297,6 +297,17 @@ impl Editor {
 
     fn invalidate_fold_projection(&mut self) {
         self.fold_projection.get_mut().take();
+    }
+
+    /// Sum of `rows_in(start, end)` over the folded-away line ranges, cut off at line `end`.
+    pub(super) fn hidden_rows_before(&self, end: usize, rows_in: impl Fn(usize, usize) -> usize) -> usize {
+        if self.folded_headings.is_empty() {
+            return 0;
+        }
+        self.ensure_fold_projection();
+        let projection = self.fold_projection.borrow();
+        let ranges = &projection.as_ref().expect("fold projection initialized").hidden_ranges;
+        ranges.iter().take_while(|&&(start, _)| start < end).map(|&(start, stop)| rows_in(start, stop.min(end))).sum()
     }
 
     fn hidden_range_containing(&self, row: usize) -> Option<(usize, usize)> {

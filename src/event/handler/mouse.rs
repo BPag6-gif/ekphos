@@ -571,14 +571,12 @@ fn content_item_at(app: &App, y: u16) -> Option<(usize, ratatui::layout::Rect, u
     Some((index, rect, if position == 0 { app.state.content_top_clip } else { 0 }))
 }
 
-/// Wheel over the rendered note moves its viewport by `WHEEL_STEP` screen rows. The move is only recorded here;
-/// the next frame knows the item heights, applies it, clamps it to the last page and pulls the cursor inside.
+/// Wheel over the rendered note moves its viewport by `WHEEL_STEP` screen rows. The move is only recorded here
+/// (`crate::ui::row_viewport::WheelQueue`); the next frame knows the item heights, applies it, clamps it to the
+/// last page and pulls the cursor inside.
 fn wheel_scroll_content(app: &mut App, down: bool) {
-    let step = crate::ui::scroll::WHEEL_STEP as i32;
-    let delta = &mut app.document.content_wheel_delta;
-    *delta = delta.saturating_add(if down { step } else { -step });
+    app.document.content_wheel.push(down);
     app.document.content_viewport_pinned = true;
-    app.document.content_wheel_pending = true;
 }
 
 pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) {
@@ -656,22 +654,9 @@ pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::Mou
             }
         }
         MouseEventKind::ScrollUp | MouseEventKind::ScrollDown if wheel_scroll_side_panels(app, mouse_x, mouse_y, matches!(mouse.kind, MouseEventKind::ScrollDown)) => {}
-        MouseEventKind::ScrollUp => {
-            let new_top = app.editor.visible_row_at_offset(app.editor.editor_scroll_top, -3);
-            if new_top != app.editor.editor_scroll_top {
-                app.editor.editor_scroll_top = new_top;
-                app.editor.sync_scroll_offset();
-            }
-            constrain_cursor_to_viewport(app);
-        }
-        MouseEventKind::ScrollDown => {
-            let new_top = app.editor.visible_row_at_offset(app.editor.editor_scroll_top, 3);
-            if new_top != app.editor.editor_scroll_top {
-                app.editor.editor_scroll_top = new_top;
-                app.editor.sync_scroll_offset();
-            }
-            constrain_cursor_to_viewport(app);
-        }
+        // The same wheel queue as the rendered note: recorded here, applied once by the next frame.
+        MouseEventKind::ScrollUp => app.editor.wheel.push(false),
+        MouseEventKind::ScrollDown => app.editor.wheel.push(true),
         _ => {}
     }
 }
@@ -693,82 +678,28 @@ pub(super) fn handle_continuous_auto_scroll(app: &mut App) {
     perform_auto_scroll(app, direction);
 }
 
-/// Perform the actual scrolling in the given direction
+/// Perform the actual scrolling in the given direction: the viewport moves one screen row (through the shared
+/// row-viewport code) and the cursor follows it one visual row.
 pub(super) fn perform_auto_scroll(app: &mut App, direction: i8) {
-    if direction < 0 {
-        let new_top = app.editor.visible_row_at_offset(app.editor.editor_scroll_top, -1);
-        if new_top != app.editor.editor_scroll_top {
-            app.editor.editor_scroll_top = new_top;
-            app.editor.sync_scroll_offset();
-            if app.state.config.editor.mode == EditingMode::Helix {
-                app.editor.helix_move(CursorMove::Up, true);
-            } else {
-                app.editor.move_cursor(CursorMove::Up);
-            }
-        }
+    let before = (app.editor.scroll_offset(), app.editor.scroll_clip());
+    app.editor.scroll_rows(if direction < 0 { -1 } else { 1 });
+    let scrolled = (app.editor.scroll_offset(), app.editor.scroll_clip()) != before;
+    // At the end of the document the view cannot scroll further, but a drag held below the text still extends down.
+    if !scrolled && direction < 0 {
+        return;
+    }
+    app.editor.editor_scroll_top = app.editor.scroll_offset();
+    let movement = if direction < 0 { CursorMove::Up } else { CursorMove::Down };
+    if app.state.config.editor.mode == EditingMode::Helix {
+        app.editor.helix_move(movement, true);
     } else {
-        let new_top = app.editor.visible_row_at_offset(app.editor.editor_scroll_top, 1);
-        if new_top != app.editor.editor_scroll_top {
-            app.editor.editor_scroll_top = new_top;
-            app.editor.sync_scroll_offset();
-            if app.state.config.editor.mode == EditingMode::Helix {
-                app.editor.helix_move(CursorMove::Down, true);
-            } else {
-                app.editor.move_cursor(CursorMove::Down);
-            }
-        }
+        app.editor.move_cursor(movement);
     }
 }
 
 /// Move editor cursor to specific row/col position
 pub(super) fn move_editor_cursor_to(app: &mut App, target_row: usize, target_col: usize) {
     app.editor.set_cursor_no_scroll(target_row, target_col);
-}
-
-pub(super) fn constrain_cursor_to_viewport(app: &mut App) {
-    let view_height = app.editor.editor_view_height;
-    if view_height == 0 {
-        return;
-    }
-    let (cursor_row, cursor_col) = app.editor.cursor();
-    let line_count = app.editor.line_count();
-    let max_row = line_count.saturating_sub(1);
-    let viewport_top = app.editor.editor_scroll_top;
-    let viewport_bottom = app.editor.visible_row_at_offset(viewport_top, view_height.saturating_sub(1) as isize);
-    let clamped_row = if cursor_row < viewport_top {
-        viewport_top
-    } else if cursor_row > viewport_bottom {
-        viewport_bottom
-    } else {
-        cursor_row
-    };
-    let scrolloff = app.state.config.editor.scrolloff as usize;
-    let effective_scrolloff = scrolloff.min(view_height / 2);
-    let final_row = if effective_scrolloff > 0 && clamped_row == cursor_row {
-        let scrolloff_top = app.editor.visible_row_at_offset(viewport_top, effective_scrolloff as isize);
-        let scrolloff_bottom = app.editor.visible_row_at_offset(viewport_bottom, -(effective_scrolloff as isize));
-        if cursor_row < scrolloff_top {
-            scrolloff_top.min(max_row).min(viewport_bottom)
-        } else if cursor_row > scrolloff_bottom {
-            scrolloff_bottom.max(viewport_top)
-        } else {
-            cursor_row
-        }
-    } else {
-        clamped_row
-    };
-    if app.state.config.editor.mode == EditingMode::Helix {
-        if final_row != cursor_row {
-            let head = app.editor.helix_offset(Position::new(final_row, cursor_col));
-            let selection = match app.editor.helix_primary() {
-                Some(primary) if app.editor.helix.mode == crate::helix::HelixMode::Select => crate::editor::HelixSelection { anchor: primary.anchor, head },
-                _ => crate::editor::HelixSelection::caret(head),
-            };
-            app.editor.helix_set_selections(vec![selection], 0);
-        }
-        return;
-    }
-    app.editor.set_cursor_no_scroll(final_row, cursor_col);
 }
 
 const MENU_WIDTH: u16 = 14;
@@ -990,7 +921,7 @@ mod tests {
         let cursor = fixture.app.document.content_cursor;
         fixture.app.state.focus = Focus::Sidebar;
         handle_mouse_event(&mut fixture.app, crossterm::event::MouseEvent { kind: MouseEventKind::ScrollDown, column: 40, row: 5, modifiers: KeyModifiers::NONE });
-        assert!(fixture.app.document.content_viewport_pinned && fixture.app.document.content_wheel_pending);
+        assert!(fixture.app.document.content_viewport_pinned && fixture.app.document.content_wheel.is_pending());
         assert_eq!(fixture.app.vault.sidebar_scroll, crate::ui::scroll::WHEEL_STEP);
         assert_eq!(fixture.app.document.content_cursor, cursor);
         assert_eq!(fixture.app.state.focus, Focus::Sidebar);

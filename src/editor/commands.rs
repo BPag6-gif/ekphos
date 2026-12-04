@@ -19,7 +19,6 @@ impl Editor {
 
         for row in start.row..=end_row {
             self.buffer.insert_char(row, 0, '\t');
-            self.wrap_cache.invalidate_line(row);
             self.update_row_highlights(row);
             operations.push(EditOperation::Insert { pos: Position::new(row, 0), text: "\t".to_string() });
         }
@@ -67,7 +66,6 @@ impl Editor {
             }
             let deleted_text = self.buffer.delete_range(row, 0, remove_len);
             removed_by_row[row - start.row] = remove_len;
-            self.wrap_cache.invalidate_line(row);
             self.update_row_highlights(row);
             operations.push(EditOperation::Delete { start: Position::new(row, 0), end: Position::new(row, remove_len), deleted_text });
         }
@@ -103,7 +101,6 @@ impl Editor {
 
         self.buffer.insert_char(cursor_before.row, 0, '\t');
         self.reconcile_fold_anchors();
-        self.wrap_cache.invalidate_line(cursor_before.row);
         self.update_row_highlights(cursor_before.row);
         let cursor_after = Position::new(cursor_before.row, cursor_before.col + 1);
         self.history.record(EditOperation::Insert { pos: Position::new(cursor_before.row, 0), text: "\t".to_string() }, cursor_before, cursor_after);
@@ -133,7 +130,6 @@ impl Editor {
 
         let deleted_text = self.buffer.delete_range(cursor_before.row, 0, remove_len);
         self.reconcile_fold_anchors();
-        self.wrap_cache.invalidate_line(cursor_before.row);
         self.update_row_highlights(cursor_before.row);
         let cursor_after = Position::new(cursor_before.row, cursor_before.col.saturating_sub(remove_len));
         self.history.record(EditOperation::Delete { start: Position::new(cursor_before.row, 0), end: Position::new(cursor_before.row, remove_len), deleted_text }, cursor_before, cursor_after);
@@ -175,7 +171,6 @@ impl Editor {
             None => (indent_col, "- [ ] #task "),
         };
         self.buffer.insert_str(cursor_before.row, insert_col, text);
-        self.wrap_cache.invalidate_line(cursor_before.row);
         self.update_row_highlights(cursor_before.row);
         let inserted_len = text.chars().count();
         let cursor_after = Position::new(cursor_before.row, if cursor_before.col >= insert_col { cursor_before.col + inserted_len } else { cursor_before.col });
@@ -200,7 +195,6 @@ impl Editor {
         } else {
             self.reconcile_fold_anchors();
         }
-        self.wrap_cache.invalidate_from(row);
         let cursor_after = Position { row: row.min(self.buffer.line_count().saturating_sub(1)), col: 0 };
         if line_count == 1 {
             self.history.record(EditOperation::Delete { start: Position { row: 0, col: 0 }, end: Position { row: 0, col: line_text.chars().count() }, deleted_text: line_text }, pos, cursor_after);
@@ -246,7 +240,6 @@ impl Editor {
             let lines: Vec<String> = text_to_insert.split('\n').map(|s| s.to_string()).collect();
             for (i, line) in lines.iter().enumerate() {
                 self.buffer.insert_line(new_row + i, line.clone());
-                self.wrap_cache.insert_line(new_row + i);
             }
             self.remap_folds_for_inserted_rows(new_row, lines.len());
             self.cursor.move_to(new_row, 0);
@@ -280,7 +273,6 @@ impl Editor {
             let lines: Vec<String> = text_to_insert.split('\n').map(|s| s.to_string()).collect();
             for (i, line) in lines.iter().enumerate() {
                 self.buffer.insert_line(row + i, line.clone());
-                self.wrap_cache.insert_line(row + i);
             }
             self.remap_folds_for_inserted_rows(row, lines.len());
             self.cursor.move_to(row, 0);
@@ -296,7 +288,6 @@ impl Editor {
         let pos = self.cursor.pos();
         self.buffer.insert_char(pos.row, pos.col, c);
         self.reconcile_fold_anchors();
-        self.wrap_cache.invalidate_line(pos.row);
         self.update_row_highlights(pos.row);
         let cursor_after = Position::new(pos.row, pos.col + 1);
         let insertion = EditOperation::Insert { pos, text: c.to_string() };
@@ -321,7 +312,6 @@ impl Editor {
         if newline_count == 0 {
             self.buffer.insert_str(pos.row, pos.col, s);
             self.reconcile_fold_anchors();
-            self.wrap_cache.invalidate_line(pos.row);
             self.update_row_highlights(pos.row);
             self.cursor.move_to(pos.row, pos.col + s.chars().count());
         } else {
@@ -332,7 +322,6 @@ impl Editor {
             }
             let split_col = pos.col + first_part.chars().count();
             self.buffer.split_line(pos.row, split_col);
-            self.wrap_cache.insert_line(pos.row + 1);
             let mut remaining = parts.peekable();
             let mut inserted_rows = 0;
             let mut last_part = "";
@@ -341,7 +330,6 @@ impl Editor {
                     last_part = part;
                 } else {
                     self.buffer.insert_line(pos.row + 1 + inserted_rows, part.to_string());
-                    self.wrap_cache.insert_line(pos.row + 1 + inserted_rows);
                     inserted_rows += 1;
                 }
             }
@@ -350,7 +338,6 @@ impl Editor {
                 self.buffer.insert_str(last_idx, 0, last_part);
             }
             self.remap_folds_for_inserted_rows(pos.row + 1, newline_count);
-            self.wrap_cache.invalidate_from(pos.row);
             self.highlight_index.shift_rows_after(pos.row + 1, newline_count as isize);
             self.row_style_cache.borrow_mut().shift_rows_after(pos.row + 1, newline_count as isize);
             self.recalc_code_blocks_from(pos.row);
@@ -389,7 +376,6 @@ impl Editor {
         if let Some((_, prefix_len, true)) = &list_prefix {
             let deleted = self.buffer.delete_range(pos.row, 0, *prefix_len);
             self.reconcile_fold_anchors();
-            self.wrap_cache.invalidate_line(pos.row);
             self.update_row_highlights(pos.row);
             let mut operations = Vec::with_capacity(2);
             if let Some(deletion) = deleted_selection {
@@ -403,8 +389,6 @@ impl Editor {
         }
         self.buffer.split_line(pos.row, pos.col);
         self.remap_folds_for_inserted_rows(pos.row + 1, 1);
-        self.wrap_cache.insert_line(pos.row + 1);
-        self.wrap_cache.invalidate_line(pos.row);
         self.highlight_index.shift_rows_after(pos.row + 1, 1);
         self.row_style_cache.borrow_mut().shift_rows_after(pos.row + 1, 1);
         let mut operations = Vec::with_capacity(3);
@@ -416,7 +400,6 @@ impl Editor {
             let next_prefix = prefix.next_prefix();
             let prefix_char_count = next_prefix.chars().count();
             self.buffer.insert_str(pos.row + 1, 0, &next_prefix);
-            self.wrap_cache.invalidate_line(pos.row + 1);
             operations.push(EditOperation::Insert { pos: Position::new(pos.row + 1, 0), text: next_prefix });
             self.cursor.move_to(pos.row + 1, prefix_char_count);
         } else {
@@ -436,7 +419,6 @@ impl Editor {
         let indent_len = indent.chars().count();
         self.buffer.insert_line(pos.row, indent.clone());
         self.remap_folds_for_inserted_rows(pos.row, 1);
-        self.wrap_cache.insert_line(pos.row);
         self.highlight_index.shift_rows_after(pos.row, 1);
         self.row_style_cache.borrow_mut().shift_rows_after(pos.row, 1);
         self.update_row_highlights(pos.row);
@@ -451,15 +433,12 @@ impl Editor {
         if pos.col < line_len {
             if let Some(c) = self.buffer.delete_char(pos.row, pos.col) {
                 self.reconcile_fold_anchors();
-                self.wrap_cache.invalidate_line(pos.row);
                 self.update_row_highlights(pos.row);
                 self.history.record(EditOperation::Delete { start: pos, end: Position::new(pos.row, pos.col + 1), deleted_text: c.to_string() }, pos, pos);
             }
         } else if pos.row + 1 < self.buffer.line_count() {
             self.buffer.join_with_previous(pos.row + 1);
             self.remap_folds_for_deleted_rows(pos.row + 1, 1);
-            self.wrap_cache.remove_line(pos.row + 1);
-            self.wrap_cache.invalidate_line(pos.row);
             self.highlight_index.shift_rows_after(pos.row + 1, -1);
             self.row_style_cache.borrow_mut().shift_rows_after(pos.row + 1, -1);
             self.update_row_highlights(pos.row);
@@ -474,7 +453,6 @@ impl Editor {
             self.cursor.move_to(pos.row, pos.col - 1);
             if let Some(c) = self.buffer.delete_char(pos.row, pos.col - 1) {
                 self.reconcile_fold_anchors();
-                self.wrap_cache.invalidate_line(pos.row);
                 self.update_row_highlights(pos.row);
                 self.history.record(EditOperation::Delete { start: Position::new(pos.row, pos.col - 1), end: pos, deleted_text: c.to_string() }, cursor_before, self.cursor.pos());
             }
@@ -483,8 +461,6 @@ impl Editor {
             let cursor_before = pos;
             self.buffer.join_with_previous(pos.row);
             self.remap_folds_for_deleted_rows(pos.row, 1);
-            self.wrap_cache.remove_line(pos.row);
-            self.wrap_cache.invalidate_line(pos.row - 1);
             self.highlight_index.shift_rows_after(pos.row, -1);
             self.row_style_cache.borrow_mut().shift_rows_after(pos.row, -1);
             self.update_row_highlights(pos.row - 1);
@@ -556,20 +532,15 @@ impl Editor {
                 } else {
                     self.reconcile_fold_anchors();
                 }
-                self.wrap_cache.invalidate_from(pos.row);
             }
             EditOperation::Delete { start, deleted_text, .. } => self.apply_insert(*start, deleted_text),
             EditOperation::SplitLine { pos } => {
                 self.buffer.join_with_previous(pos.row + 1);
                 self.remap_folds_for_deleted_rows(pos.row + 1, 1);
-                self.wrap_cache.remove_line(pos.row + 1);
-                self.wrap_cache.invalidate_line(pos.row);
             }
             EditOperation::JoinLine { row, col } => {
                 self.buffer.split_line(row - 1, *col);
                 self.remap_folds_for_inserted_rows(*row, 1);
-                self.wrap_cache.insert_line(*row);
-                self.wrap_cache.invalidate_line(row - 1);
             }
             EditOperation::BlockDelete { start_row, start_col, deleted_lines, .. } => {
                 for (index, text) in deleted_lines.iter().enumerate() {
@@ -579,7 +550,6 @@ impl Editor {
                     }
                 }
                 self.reconcile_fold_anchors();
-                self.wrap_cache.invalidate_from(*start_row);
             }
             #[cfg(test)]
             EditOperation::BlockInsert { start_row, col, lines } => {
@@ -592,7 +562,6 @@ impl Editor {
                 for _ in 0..lines.len() {
                     if *row < self.buffer.line_count() {
                         self.buffer.delete_line(*row);
-                        self.wrap_cache.remove_line(*row);
                     }
                 }
                 self.remap_folds_for_deleted_rows(*row, lines.len());
@@ -600,7 +569,6 @@ impl Editor {
             EditOperation::LineDelete { row, lines } => {
                 for (index, line) in lines.iter().enumerate() {
                     self.buffer.insert_line(row + index, line.clone());
-                    self.wrap_cache.insert_line(row + index);
                 }
                 self.remap_folds_for_inserted_rows(*row, lines.len());
             }
@@ -630,13 +598,11 @@ impl Editor {
         } else {
             self.reconcile_fold_anchors();
         }
-        self.wrap_cache.invalidate_from(pos.row);
     }
     fn delete_block(&mut self, start_row: usize, end_row: usize, start_col: usize, end_col: usize) {
         for row in (start_row..=end_row).rev() {
             self.buffer.delete_range(row, start_col, end_col.saturating_add(1));
         }
-        self.wrap_cache.invalidate_from(start_row);
     }
     pub(super) fn apply_operation(&mut self, op: &EditOperation) {
         match op {
@@ -651,19 +617,14 @@ impl Editor {
                 } else {
                     self.reconcile_fold_anchors();
                 }
-                self.wrap_cache.invalidate_from(start.row);
             }
             EditOperation::SplitLine { pos } => {
                 self.buffer.split_line(pos.row, pos.col);
                 self.remap_folds_for_inserted_rows(pos.row + 1, 1);
-                self.wrap_cache.insert_line(pos.row + 1);
-                self.wrap_cache.invalidate_line(pos.row);
             }
             EditOperation::JoinLine { row, .. } => {
                 self.buffer.join_with_previous(*row);
                 self.remap_folds_for_deleted_rows(*row, 1);
-                self.wrap_cache.remove_line(*row);
-                self.wrap_cache.invalidate_line(row - 1);
             }
             EditOperation::BlockDelete { start_row, end_row, start_col, end_col, .. } => {
                 self.delete_block(*start_row, *end_row, *start_col, *end_col);
@@ -677,12 +638,10 @@ impl Editor {
                         self.buffer.insert_str(row, *col, text);
                     }
                 }
-                self.wrap_cache.invalidate_from(*start_row);
             }
             EditOperation::LineInsert { row, lines } => {
                 for (i, line) in lines.iter().enumerate() {
                     self.buffer.insert_line(row + i, line.clone());
-                    self.wrap_cache.insert_line(row + i);
                 }
                 self.remap_folds_for_inserted_rows(*row, lines.len());
             }
@@ -690,7 +649,6 @@ impl Editor {
                 for _ in 0..lines.len() {
                     if *row < self.buffer.line_count() {
                         self.buffer.delete_line(*row);
-                        self.wrap_cache.remove_line(*row);
                     }
                 }
                 self.remap_folds_for_deleted_rows(*row, lines.len());

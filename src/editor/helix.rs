@@ -386,7 +386,7 @@ impl Editor {
         for (index, selection) in set.selections.iter().enumerate() {
             let is_primary = index == set.primary;
             let pos = self.helix_position(selection.head);
-            self.scroll_offset = scroll;
+            self.set_scroll_row(scroll);
             self.cursor.set_pos(pos, false);
             if is_primary && vertical {
                 (self.cursor.preferred_col, self.preferred_visual_x) = sticky;
@@ -402,7 +402,7 @@ impl Editor {
             let next = self.helix_offset(self.cursor.pos());
             moved.push(if extend { HelixSelection { head: next, ..*selection } } else { HelixSelection::caret(next) });
         }
-        self.scroll_offset = primary_state.0;
+        self.set_scroll_row(primary_state.0);
         self.helix_set_selections(moved, set.primary);
         if vertical {
             (self.cursor.preferred_col, self.preferred_visual_x) = primary_state.1;
@@ -519,7 +519,6 @@ impl Editor {
                 } else {
                     self.reconcile_fold_anchors();
                 }
-                self.wrap_cache.invalidate_from(start_pos.row);
                 operations.push(EditOperation::Delete { start: start_pos, end: end_pos, deleted_text: deleted });
             }
             if !change.text.is_empty() {

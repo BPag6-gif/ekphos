@@ -20,6 +20,16 @@ impl Widget for &Editor {
     }
 }
 
+/// The buffer row to draw screen row `screen_y` on, or a coordinate outside any buffer (drawing there is a
+/// no-op) when that row is scrolled off above the pane.
+fn row_cell_y(screen_y: i32, top_y: i32) -> u16 {
+    if screen_y >= top_y {
+        screen_y as u16
+    } else {
+        u16::MAX
+    }
+}
+
 impl Editor {
     /// Renders a cursor at the given position in the buffer
     fn render_cursor_at(&self, buf: &mut RatatuiBuffer, x: u16, y: u16, ch: char, base_style: Style) {
@@ -64,18 +74,23 @@ impl Editor {
         let block_selection = self.visual_block_selection;
         let line_count = self.buffer.line_count();
         let mut row = self.scroll_offset.min(line_count);
-        let mut screen_y = area.y;
+        // Rows of the first line scrolled off above the pane are laid out like the rest but not drawn.
+        let top_y = i32::from(area.y);
+        let bottom_y = i32::from(area.y) + i32::from(area.height);
+        let mut screen_y = top_y - self.scroll_clip as i32;
         while row < line_count {
-            if screen_y >= area.y + area.height {
+            if screen_y >= bottom_y {
                 break;
             }
+            let y = row_cell_y(screen_y, top_y);
             let line = self.buffer.line(row).unwrap_or("");
             let is_cursor_line = row == cursor_pos.row;
             let line_len = line.chars().count();
-            if let Some(ln_str) = self.get_line_number_str(row, cursor_pos.row) {
+            let first_row_drawn = screen_y >= top_y;
+            if let Some(ln_str) = self.get_line_number_str(row, cursor_pos.row).filter(|_| first_row_drawn) {
                 let ln_style = if is_cursor_line { self.line_number_style.add_modifier(Modifier::BOLD) } else { self.line_number_style };
                 for (i, ch) in ln_str.chars().enumerate() {
-                    if let Some(cell) = buf.cell_mut((area.x + self.left_padding + i as u16, screen_y)) {
+                    if let Some(cell) = buf.cell_mut((area.x + self.left_padding + i as u16, y)) {
                         cell.set_char(ch);
                         cell.set_style(ln_style);
                     }
@@ -83,9 +98,9 @@ impl Editor {
             }
             if line_len == 0 {
                 if is_cursor_line {
-                    self.render_cursor_at(buf, content_start_x, screen_y, ' ', Style::default());
+                    self.render_cursor_at(buf, content_start_x, y, ' ', Style::default());
                 } else if self.helix_render_heads.binary_search(&Position::new(row, 0)).is_ok() {
-                    if let Some(cell) = buf.cell_mut((content_start_x, screen_y)) {
+                    if let Some(cell) = buf.cell_mut((content_start_x, y)) {
                         cell.set_char(' ');
                         cell.set_style(self.selection_style.add_modifier(Modifier::REVERSED));
                     }
@@ -99,9 +114,10 @@ impl Editor {
             let mut chars = line.chars().enumerate().peekable();
             let mut is_wrapped_continuation = false;
             while chars.peek().is_some() {
-                if screen_y >= area.y + area.height {
+                if screen_y >= bottom_y {
                     return;
                 }
+                let y = row_cell_y(screen_y, top_y);
                 let mut x = content_start_x;
                 if is_wrapped_continuation && chars.peek().is_some_and(|(_, ch)| *ch == ' ') {
                     let col = chars.peek().map_or(0, |(col, _)| *col);
@@ -110,7 +126,7 @@ impl Editor {
                         chars.next();
                         if chars.peek().is_none() {
                             if is_cursor_line && cursor_pos.col >= line_len {
-                                self.render_cursor_at(buf, x, screen_y, ' ', Style::default());
+                                self.render_cursor_at(buf, x, y, ' ', Style::default());
                             }
                             screen_y += 1;
                             break;
@@ -128,8 +144,8 @@ impl Editor {
                                 break;
                             }
                             if i == 0 && is_cursor {
-                                self.render_cursor_at(buf, x, screen_y, ' ', base_style);
-                            } else if let Some(cell) = buf.cell_mut((x, screen_y)) {
+                                self.render_cursor_at(buf, x, y, ' ', base_style);
+                            } else if let Some(cell) = buf.cell_mut((x, y)) {
                                 cell.set_char(' ');
                                 cell.set_style(base_style);
                             }
@@ -137,8 +153,8 @@ impl Editor {
                         }
                     } else {
                         if is_cursor {
-                            self.render_cursor_at(buf, x, screen_y, ch, base_style);
-                        } else if let Some(cell) = buf.cell_mut((x, screen_y)) {
+                            self.render_cursor_at(buf, x, y, ch, base_style);
+                        } else if let Some(cell) = buf.cell_mut((x, y)) {
                             cell.set_char(ch);
                             cell.set_style(base_style);
                         }
@@ -146,19 +162,19 @@ impl Editor {
                     }
                 }
                 if is_cursor_line && cursor_pos.col >= line_len && chars.peek().is_none() && x < area.x + area.width {
-                    self.render_cursor_at(buf, x, screen_y, ' ', Style::default());
+                    self.render_cursor_at(buf, x, y, ' ', Style::default());
                 } else if chars.peek().is_none() && self.helix_render_heads.binary_search(&Position::new(row, line_len)).is_ok() && x < area.x + area.width {
-                    if let Some(cell) = buf.cell_mut((x, screen_y)) {
+                    if let Some(cell) = buf.cell_mut((x, y)) {
                         cell.set_char(' ');
                         cell.set_style(self.selection_style.add_modifier(Modifier::REVERSED));
                     }
                 }
                 let marker_x = if is_cursor_line && cursor_pos.col >= line_len { x + 1 } else { x };
                 if chars.peek().is_none() && self.is_heading_folded(row) && marker_x + 1 < content_end_x {
-                    if let Some(cell) = buf.cell_mut((marker_x, screen_y)) {
+                    if let Some(cell) = buf.cell_mut((marker_x, y)) {
                         cell.set_char(' ');
                     }
-                    if let Some(cell) = buf.cell_mut((marker_x + 1, screen_y)) {
+                    if let Some(cell) = buf.cell_mut((marker_x + 1, y)) {
                         cell.set_char('…');
                         cell.set_style(self.line_number_style.add_modifier(Modifier::BOLD));
                     }

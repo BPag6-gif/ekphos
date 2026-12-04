@@ -59,52 +59,25 @@ pub fn render_editor(f: &mut Frame, view: EditorView<'_>, layout: EditorLayout) 
     if !view.zen_mode && view.config.style.is_flat() {
         render_accent_bar(f, editor_area, view.editor.block_accent, panel_surface(view.config, view.theme, SurfaceKind::Content));
     }
+    let y_offset: u16 = if view.zen_mode { 0 } else { 1 }; // border offset
+    let x_offset: u16 = if view.zen_mode { 0 } else { 1 }; // border offset
+    let max_x = editor_area.x + editor_area.width.saturating_sub(if view.zen_mode { 0 } else { 1 });
+    let cursor_on_screen = view.editor.cursor_screen_row();
     if view.editor.uses_native_cursor() {
-        let (cursor_row, _cursor_col) = view.editor.cursor();
-        let scroll_top = view.editor.editor_scroll_top;
-        let y_offset: u16 = if view.zen_mode { 0 } else { 1 }; // border offset
-        let x_offset: u16 = if view.zen_mode { 0 } else { 1 }; // border offset
-        let content_left_offset = view.editor.content_left_offset();
-        if cursor_row >= scroll_top {
-            if view.editor.line_wrap_enabled() {
-                let (wrap_row_offset, wrap_col) = view.editor.cursor_wrapped_position();
-                let mut visual_row: usize = 0;
-                for row in scroll_top..cursor_row {
-                    visual_row += view.editor.line_wrapped_height(row);
-                    if visual_row >= inner_height {
-                        break;
-                    }
-                }
-                visual_row += wrap_row_offset;
-                if visual_row < inner_height {
-                    let screen_y = editor_area.y + y_offset + visual_row as u16;
-                    let screen_x = editor_area.x + x_offset + content_left_offset + wrap_col as u16;
-                    let max_x = editor_area.x + editor_area.width.saturating_sub(if view.zen_mode { 0 } else { 1 });
-                    if screen_x < max_x {
-                        f.set_cursor_position((screen_x, screen_y));
-                    }
-                }
-            } else if view.editor.visible_row_distance(scroll_top, cursor_row) < inner_height {
-                let screen_y = editor_area.y + y_offset + view.editor.visible_row_distance(scroll_top, cursor_row) as u16;
-                let display_col = view.editor.cursor_display_col();
-                let h_scroll_display = view.editor.h_scroll_display_offset();
-                let adjusted_col = display_col.saturating_sub(h_scroll_display);
-                let screen_x = editor_area.x + x_offset + content_left_offset + adjusted_col as u16;
-                let max_x = editor_area.x + editor_area.width.saturating_sub(if view.zen_mode { 0 } else { 1 });
-                if screen_x < max_x {
-                    f.set_cursor_position((screen_x, screen_y));
-                }
+        if let Some((screen_row, column)) = cursor_on_screen {
+            let column = if view.editor.line_wrap_enabled() { column } else { column.saturating_sub(view.editor.h_scroll_display_offset()) };
+            let screen_y = editor_area.y + y_offset + screen_row as u16;
+            let screen_x = editor_area.x + x_offset + view.editor.content_left_offset() + column as u16;
+            if screen_x < max_x {
+                f.set_cursor_position((screen_x, screen_y));
             }
         }
     }
     if !view.editor.line_wrap_enabled() {
         let theme = view.theme;
-        let (cursor_row, _cursor_col) = view.editor.cursor();
-        let scroll_top = view.editor.editor_scroll_top;
         let (has_left_overflow, has_right_overflow) = view.editor.get_overflow_info();
-        let y_offset = if view.zen_mode { 0 } else { 1 };
-        if cursor_row >= scroll_top && view.editor.visible_row_distance(scroll_top, cursor_row) < inner_height {
-            let y = editor_area.y + y_offset + view.editor.visible_row_distance(scroll_top, cursor_row) as u16;
+        if let Some((screen_row, _)) = cursor_on_screen {
+            let y = editor_area.y + y_offset + screen_row as u16;
             if has_left_overflow {
                 let indicator = Paragraph::new("«│").style(Style::default().fg(theme.warning));
                 let x = if view.zen_mode { editor_area.x } else { editor_area.x + 1 };
@@ -118,6 +91,10 @@ pub fn render_editor(f: &mut Frame, view: EditorView<'_>, layout: EditorLayout) 
                 f.render_widget(indicator, Rect::new(x, y, 2, 1));
             }
         }
+    }
+    if !view.zen_mode {
+        let rows = Rect { x: editor_area.x, y: editor_area.y + y_offset, width: editor_area.width, height: inner_height as u16 };
+        view.editor.render_scrollbar(f, view.theme, editor_area, rows);
     }
 }
 fn render_zen_status_line(f: &mut Frame, view: &EditorView<'_>, area: Rect) {

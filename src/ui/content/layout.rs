@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::row_viewport::{self, CursorRows, FnGeometry, RowViewport};
 
 pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     app.begin_image_frame();
@@ -223,115 +224,35 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             0
         }
     };
+    // Row geometry of the note for the shared viewport code. The scrollbar counts code, table and diagram rows
+    // as one row each (cheap estimates) so it never has to measure them.
+    let bar_h = |i: usize| -> usize {
+        match &app.document.content_items[i] {
+            _ if !is_shown(i) => 0,
+            ContentItem::CodeLine { .. } | ContentItem::TableRow { .. } | ContentItem::Diagram { .. } => 1,
+            item => get_item_height(i, item) as usize,
+        }
+    };
+    let geometry = FnGeometry { count: item_count, height: &item_h, bar_height: &bar_h };
     let mut top_clip = 0u16;
     let scroll_offset = if app.editor.floating_cursor_mode || app.document.content_viewport_pinned {
-        // The viewport top is (item `base`, `rows` rows of it clipped off); normalise so rows < height(base).
-        let settle = |base: &mut usize, rows: &mut usize| {
-            while *base + 1 < item_count {
-                let h = item_h(*base);
-                if *rows < h {
-                    break;
-                }
-                *rows -= h;
-                *base += 1;
-            }
-            *rows = (*rows).min(item_h(*base).saturating_sub(1));
-        };
-        let mut base = app.document.content_scroll_offset.saturating_sub(1).min(item_count - 1);
-        let mut rows = if app.document.content_scroll_rows.0 == app.document.content_scroll_offset { app.document.content_scroll_rows.1 as usize } else { 0 };
-        settle(&mut base, &mut rows);
-        let wheel = app.document.content_wheel_pending;
-        if wheel {
-            let delta = std::mem::take(&mut app.document.content_wheel_delta);
-            if delta > 0 {
-                rows += delta as usize;
-                settle(&mut base, &mut rows);
-            } else if delta < 0 {
-                let mut up = delta.unsigned_abs() as usize;
-                loop {
-                    if rows >= up {
-                        rows -= up;
-                        break;
-                    }
-                    up -= rows;
-                    if base == 0 {
-                        rows = 0;
-                        break;
-                    }
-                    base -= 1;
-                    rows = item_h(base);
-                }
-                settle(&mut base, &mut rows);
-            }
-            // Never scroll past the last row of the document: the last page starts here.
-            let mut last_page = (0usize, 0usize);
-            let mut tail = 0usize;
-            for i in (0..item_count).rev() {
-                let h = item_h(i);
-                if h == 0 {
-                    continue;
-                }
-                if tail + h >= view_h {
-                    last_page = (i, tail + h - view_h);
-                    break;
-                }
-                tail += h;
-                last_page = (i, 0);
-            }
-            if (base, rows) > last_page {
-                (base, rows) = last_page;
-            }
-        }
-        // Items fully inside the viewport: `first_full..=last_full` (a clipped top item is not one of them).
-        let first_full = if rows > 0 { (base + 1..item_count).find(|&i| is_shown(i)) } else { (base..item_count).find(|&i| is_shown(i)) };
-        let last_full = {
-            let avail = if rows > 0 { view_h.saturating_sub(item_h(base) - rows) } else { view_h };
-            let mut used = 0usize;
-            let mut last = first_full.unwrap_or(base);
-            for i in first_full.unwrap_or(item_count)..item_count {
-                if !is_shown(i) {
-                    continue;
-                }
-                let h = item_h(i);
-                if used + h > avail {
-                    break;
-                }
-                used += h;
-                last = i;
-            }
-            last
-        };
-        if wheel {
+        // The viewport top is (item, rows of it clipped off); the cursor is a whole item that must be seen whole.
+        let stored_rows = if app.document.content_scroll_rows.0 == app.document.content_scroll_offset { app.document.content_scroll_rows.1 as usize } else { 0 };
+        let mut viewport = row_viewport::settle(&geometry, RowViewport { top: app.document.content_scroll_offset.saturating_sub(1).min(item_count - 1), clip: stored_rows });
+        if let Some(delta) = app.document.content_wheel.take() {
             // The wheel moved the viewport: keep it, and bring the cursor inside it instead.
-            app.document.content_wheel_pending = false;
-            let first_visible = first_full.unwrap_or(base);
-            if cursor < first_visible {
-                cursor = first_visible;
-            } else if cursor > last_full {
-                cursor = last_full;
-            }
+            viewport = row_viewport::apply_wheel(&geometry, viewport, delta, view_h);
+            cursor = row_viewport::pull_cursor_into_view(&geometry, viewport, (cursor, 0), view_h, true, 0).0;
             app.document.content_cursor = cursor;
-        } else if cursor < base || (cursor == base && rows > 0 && app.document.content_cursor_anchor != Some(cursor)) {
-            base = cursor;
-            rows = 0;
-        } else if cursor > last_full {
-            // Scroll the minimum that shows the cursor item in full, aligned to an item boundary.
-            let mut used = 0usize;
-            let mut new_base = cursor;
-            for i in (0..=cursor).rev() {
-                let h = item_h(i);
-                if used + h > view_h {
-                    break;
-                }
-                used += h;
-                new_base = i;
-            }
-            base = new_base;
-            rows = 0;
+        } else {
+            // A cursor left clipped at the top by the wheel or a click stays put until it moves.
+            let anchored = app.document.content_cursor_anchor == Some(cursor);
+            let first_row = if anchored && cursor == viewport.top { viewport.clip } else { 0 };
+            viewport = row_viewport::follow_cursor(&geometry, viewport, CursorRows { unit: cursor, first_row, last_row: item_h(cursor).saturating_sub(1) }, view_h, 0);
         }
-        app.document.content_scroll_offset = base + 1;
-        top_clip = rows as u16;
-        base
+        app.document.content_scroll_offset = viewport.top + 1;
+        top_clip = viewport.clip as u16;
+        viewport.top
     } else {
         let mut first_page_height = 0usize;
         let mut first_page_last_idx = 0;
@@ -404,33 +325,7 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     let chunks = Layout::default().direction(Direction::Vertical).constraints(scratch.constraints.clone()).split(inner_area);
     let visible_indices = &scratch.visible_indices;
     if !app.state.zen_mode {
-        // Row-based thumb from cheap height estimates (cached text heights; code, table and diagram rows count 1).
-        let estimate = |i: usize, item: &ContentItem| -> usize {
-            match item {
-                ContentItem::CodeLine { .. } | ContentItem::TableRow { .. } | ContentItem::Diagram { .. } => 1,
-                _ => get_item_height(i, item) as usize,
-            }
-        };
-        let mut total = 0usize;
-        let mut top = 0usize;
-        for (i, item) in app.document.content_items.iter().enumerate() {
-            if !is_shown(i) {
-                continue;
-            }
-            let h = estimate(i, item);
-            if i < scroll_offset {
-                top += h;
-            } else if i == scroll_offset {
-                top += (clip as usize).min(h);
-            }
-            total += h;
-        }
-        let last_visible_item = (0..item_count).rev().find(|&i| is_shown(i));
-        if total_height <= inner_area.height && visible_indices.last().copied() == last_visible_item && total_height > 0 && last_visible_item.is_some() {
-            // The document's last row is on screen: the thumb sits at the bottom whatever the estimates said.
-            top = top.max(total.saturating_sub(view_h));
-        }
-        crate::ui::scroll::render_vertical_scrollbar(f, theme, area, inner_area, total, top, view_h);
+        row_viewport::render_scrollbar(f, theme, area, inner_area, &geometry, RowViewport { top: scroll_offset, clip: clip as usize }, view_h);
     }
     code_block_highlights = visible_code_block_highlights(app, visible_indices);
     app.state.content_area = inner_area;

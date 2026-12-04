@@ -89,7 +89,6 @@ impl Editor {
         }
         let cursor_before = self.cursor.pos();
         let deleted = self.buffer.delete_text_range(start.row, start.col, end.row, end.col);
-        self.wrap_cache.invalidate_from(start.row);
         let removed_rows = end.row.saturating_sub(start.row);
         if removed_rows > 0 {
             self.remap_folds_for_deleted_rows(start.row + 1, removed_rows);
@@ -113,7 +112,6 @@ impl Editor {
             return None;
         }
         let deleted_text = self.buffer.delete_text_range(start.row, start.col, end.row, end.col);
-        self.wrap_cache.invalidate_from(start.row);
         let removed_rows = end.row.saturating_sub(start.row);
         if removed_rows > 0 {
             self.remap_folds_for_deleted_rows(start.row + 1, removed_rows);

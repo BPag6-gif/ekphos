@@ -176,28 +176,28 @@ impl Editor {
                 let new_row = self.visible_row_at_offset(pos.row, -(half as isize));
                 let line_len = self.buffer.line_len(new_row);
                 self.cursor.move_to(new_row, pos.col.min(line_len));
-                self.scroll_offset = self.visible_row_at_offset(self.scroll_offset, -(half as isize));
+                self.set_scroll_row(self.visible_row_at_offset(self.scroll_offset, -(half as isize)));
             }
             CursorMove::HalfPageDown => {
                 let half = self.view_height / 2;
                 let new_row = self.visible_row_at_offset(pos.row, half as isize);
                 let line_len = self.buffer.line_len(new_row);
                 self.cursor.move_to(new_row, pos.col.min(line_len));
-                self.scroll_offset = self.visible_row_at_offset(self.scroll_offset, half as isize);
+                self.set_scroll_row(self.visible_row_at_offset(self.scroll_offset, half as isize));
             }
             CursorMove::PageUp => {
                 let page = self.view_height.saturating_sub(2);
                 let new_row = self.visible_row_at_offset(pos.row, -(page as isize));
                 let line_len = self.buffer.line_len(new_row);
                 self.cursor.move_to(new_row, pos.col.min(line_len));
-                self.scroll_offset = self.visible_row_at_offset(self.scroll_offset, -(page as isize));
+                self.set_scroll_row(self.visible_row_at_offset(self.scroll_offset, -(page as isize)));
             }
             CursorMove::PageDown => {
                 let page = self.view_height.saturating_sub(2);
                 let new_row = self.visible_row_at_offset(pos.row, page as isize);
                 let line_len = self.buffer.line_len(new_row);
                 self.cursor.move_to(new_row, pos.col.min(line_len));
-                self.scroll_offset = self.visible_row_at_offset(self.scroll_offset, page as isize);
+                self.set_scroll_row(self.visible_row_at_offset(self.scroll_offset, page as isize));
             }
             CursorMove::MatchingBracket => {
                 if let Some(new_pos) = self.find_matching_bracket() {

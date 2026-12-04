@@ -246,7 +246,7 @@ impl App {
         let threshold = SCROLL_THRESHOLD.min(inner_height);
         let top_boundary = inner_y.saturating_add(threshold);
         let bottom_boundary = inner_y.saturating_add(inner_height.saturating_sub(threshold));
-        if mouse_y < top_boundary && self.editor.editor_scroll_top > 0 {
+        if mouse_y < top_boundary && self.editor.can_scroll_up() {
             -1 // Scroll up
         } else if mouse_y >= bottom_boundary {
             1 // Scroll down

@@ -208,3 +208,202 @@ fn a_partly_scrolled_off_math_block_shifts_up_one_row_per_notch() {
     let after = painted(&fixture);
     assert_eq!(after[..before.len() - 1], before[1..], "the math must shift up with the block, not vanish or stay: {before:?} vs {after:?} (first painted row {first_painted})");
 }
+
+// ---- Edit mode: the same row-granular scrolling as the rendered note ----
+
+impl ScrollApp {
+    fn edit(content: &str, height: u16) -> Self {
+        let mut fixture = Self::new(content, height);
+        fixture.app.enter_edit_mode();
+        fixture.draw();
+        fixture
+    }
+
+    /// Text of each editor row inside the border (gutter included).
+    fn editor_rows(&self) -> Vec<String> {
+        let area = self.app.editor.editor_area;
+        let buffer = self.terminal.backend().buffer();
+        (area.y + 1..area.bottom().saturating_sub(1)).map(|y| (area.x + 1..area.right().saturating_sub(1)).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>().trim_end().to_string()).collect()
+    }
+
+    fn editor_wheel(&mut self, down: bool, times: usize) {
+        let area = self.app.editor.editor_area;
+        let kind = if down { MouseEventKind::ScrollDown } else { MouseEventKind::ScrollUp };
+        for _ in 0..times {
+            handle_mouse_event(&mut self.app, crossterm::event::MouseEvent { kind, column: area.x + 3, row: area.y + 2, modifiers: KeyModifiers::NONE });
+        }
+        self.draw();
+    }
+
+    fn click_editor(&mut self, column: u16, row: u16) {
+        handle_mouse_event(&mut self.app, crossterm::event::MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column, row, modifiers: KeyModifiers::NONE });
+        handle_mouse_event(&mut self.app, crossterm::event::MouseEvent { kind: MouseEventKind::Up(MouseButton::Left), column, row, modifiers: KeyModifiers::NONE });
+    }
+}
+
+fn long_line_note() -> String {
+    // One very long logical line (wraps over many rows), then a short tail.
+    format!("{}\nTHE END\n", tall_paragraph(400))
+}
+
+#[test]
+fn editor_wheel_moves_a_wrapped_line_one_visual_row_per_notch() {
+    let mut fixture = ScrollApp::edit(&long_line_note(), 14);
+    assert_eq!(fixture.app.editor.scroll_clip(), 0);
+    let before = fixture.editor_rows();
+    if std::env::var_os("EKPHOS_DUMP").is_some() {
+        eprintln!("{before:#?}");
+    }
+    assert!(before[0].contains("w000"), "{before:?}");
+    for notches in 1..=4usize {
+        fixture.editor_wheel(true, 1);
+        let after = fixture.editor_rows();
+        assert_eq!(fixture.app.editor.scroll_offset(), 0, "still inside the first logical line");
+        assert_eq!(fixture.app.editor.scroll_clip(), notches);
+        let shown = before.len() - notches;
+        // The line number sits on the first visual row only: once that row has scrolled off, the gutter is blank.
+        let strip = |row: &str| row.trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ').to_string();
+        assert!(after[0].trim_start().starts_with('w'), "no line number on a continuation row: {:?}", after[0]);
+        assert_eq!(after[..shown].iter().map(|row| strip(row)).collect::<Vec<_>>(), before[notches..].iter().map(|row| strip(row)).collect::<Vec<_>>(), "after {notches} notches the text must be shifted, not jumped");
+    }
+    fixture.editor_wheel(false, 1);
+    assert_eq!(fixture.app.editor.scroll_clip(), 3, "one notch up moves exactly one row");
+    fixture.editor_wheel(false, 100);
+    assert_eq!((fixture.app.editor.scroll_offset(), fixture.app.editor.scroll_clip()), (0, 0), "stops at the first row");
+    assert_eq!(fixture.editor_rows(), before);
+}
+
+#[test]
+fn editor_wheel_clamps_with_the_last_row_on_the_bottom_row() {
+    let mut fixture = ScrollApp::edit(&long_line_note(), 14);
+    fixture.editor_wheel(true, 3000);
+    let end = fixture.editor_rows();
+    assert!(end.last().unwrap().ends_with("THE END"), "last document row must sit at the bottom: {end:?}");
+    fixture.editor_wheel(true, 5);
+    assert_eq!(fixture.editor_rows(), end, "scrolling further must not move");
+    fixture.editor_wheel(false, 1);
+    let one_up = fixture.editor_rows();
+    assert_eq!(one_up[1..], end[..end.len() - 1], "one notch up moves exactly one row");
+    let (cursor_row, _) = fixture.app.editor.cursor();
+    assert!(fixture.app.editor.cursor_screen_row().is_some(), "cursor on line {cursor_row} was left outside the viewport");
+}
+
+#[test]
+fn editor_wheel_pulls_the_cursor_to_a_visible_row_keeping_its_column() {
+    let mut fixture = ScrollApp::edit(&long_line_note(), 14);
+    fixture.app.editor.set_cursor_no_scroll(0, 3);
+    fixture.draw();
+    fixture.editor_wheel(true, 6);
+    let (screen_row, x) = fixture.app.editor.cursor_screen_row().expect("cursor in the viewport");
+    assert!(screen_row <= 1, "pulled to the top visible row (scrolloff permitting), got {screen_row}");
+    assert_eq!(x, 3, "column kept");
+}
+
+#[test]
+fn clicking_a_row_of_the_partly_scrolled_top_line_lands_on_the_right_column() {
+    let mut fixture = ScrollApp::edit(&long_line_note(), 14);
+    fixture.editor_wheel(true, 3);
+    assert_eq!(fixture.app.editor.scroll_clip(), 3);
+    let area = fixture.app.editor.editor_area;
+    let rows = fixture.editor_rows();
+    let line = fixture.app.editor.line(0).unwrap().to_string();
+    let gutter = fixture.app.editor.content_left_offset() as usize;
+    for screen_row in [0usize, 2] {
+        let text: String = rows[screen_row].chars().skip(gutter).collect();
+        let start = line.find(&text[..text.len().min(12)]).expect("row text is part of the line");
+        fixture.click_editor(area.x + 1 + gutter as u16 + 5, area.y + 1 + screen_row as u16);
+        assert_eq!(fixture.app.editor.cursor(), (0, start + 5), "click on screen row {screen_row}");
+    }
+}
+
+#[test]
+fn both_panes_scroll_through_the_shared_wheel_function() {
+    use crate::ui::row_viewport::tests::wheel_calls;
+    let mut normal = ScrollApp::new(&tall_note(), 12);
+    let start = wheel_calls();
+    normal.wheel(true, 2);
+    assert_eq!(wheel_calls(), start + 1, "rendered view applies the accumulated wheel once, through row_viewport");
+    let mut edit = ScrollApp::edit(&long_line_note(), 12);
+    let start = wheel_calls();
+    edit.editor_wheel(true, 2);
+    assert_eq!(wheel_calls(), start + 1, "editor applies the accumulated wheel once, through the same function");
+    assert_eq!(normal.app.state.content_top_clip, 2);
+    assert_eq!(edit.app.editor.scroll_clip(), 2, "same notches, same row movement in both panes");
+}
+
+#[test]
+fn a_wheel_burst_is_applied_once_per_frame_in_the_editor() {
+    let mut fixture = ScrollApp::edit(&long_line_note(), 14);
+    let area = fixture.app.editor.editor_area;
+    for _ in 0..7 {
+        handle_mouse_event(&mut fixture.app, crossterm::event::MouseEvent { kind: MouseEventKind::ScrollDown, column: area.x + 3, row: area.y + 2, modifiers: KeyModifiers::NONE });
+    }
+    assert_eq!(fixture.app.editor.scroll_clip(), 0, "nothing moves until the frame");
+    fixture.draw();
+    assert_eq!(fixture.app.editor.scroll_clip(), 7);
+}
+
+#[test]
+fn keyboard_moves_in_a_wrapped_line_scroll_one_row_at_a_time() {
+    let mut fixture = ScrollApp::edit(&long_line_note(), 10);
+    fixture.app.editor.set_cursor_no_scroll(0, 0);
+    let mut previous = fixture.app.editor.scroll_clip();
+    for _ in 0..30 {
+        handle_key_event(&mut fixture.app, crossterm::event::KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        fixture.draw();
+        let clip = fixture.app.editor.scroll_clip();
+        assert!(clip == previous || clip == previous + 1, "jumped from clip {previous} to {clip}");
+        assert!(fixture.app.editor.cursor_screen_row().is_some());
+        previous = clip;
+    }
+    assert!(previous > 0, "the cursor ran off the pane, so the line must have scrolled");
+}
+
+#[test]
+fn editor_scrollbar_is_drawn_by_the_shared_function_and_follows_the_viewport() {
+    let mut fixture = ScrollApp::edit(&long_line_note(), 14);
+    let area = fixture.app.editor.editor_area;
+    let handle_row = |fixture: &ScrollApp| {
+        let buffer = fixture.terminal.backend().buffer();
+        (area.y + 1..area.bottom() - 1).position(|y| buffer[(area.right() - 1, y)].symbol() == "━")
+    };
+    let top = handle_row(&fixture).expect("scrollbar handle drawn in the editor");
+    assert_eq!(top, 0);
+    fixture.editor_wheel(true, 3000);
+    let bottom = handle_row(&fixture).expect("handle");
+    assert_eq!(bottom, (area.height as usize).saturating_sub(3), "thumb at the bottom at the end of the document");
+}
+
+#[test]
+fn drag_auto_scroll_moves_one_visual_row_and_the_cursor_with_it() {
+    let mut fixture = ScrollApp::edit(&long_line_note(), 14);
+    let area = fixture.app.editor.editor_area;
+    fixture.app.editor.set_cursor_no_scroll(0, 0);
+    fixture.draw();
+    fixture.app.editor.mouse_button_held = true;
+    fixture.app.editor.last_mouse_y = area.bottom() - 2;
+    let cursor_before = fixture.app.editor.cursor_screen_row().unwrap().0;
+    for tick in 1..=3usize {
+        super::mouse::handle_continuous_auto_scroll(&mut fixture.app);
+        fixture.draw();
+        assert_eq!(fixture.app.editor.scroll_clip(), tick, "one visual row per tick");
+        assert_eq!(fixture.app.editor.cursor_screen_row().unwrap().0, cursor_before, "the cursor keeps its screen row while the text scrolls under it");
+    }
+}
+
+#[test]
+fn jumping_far_away_shows_the_cursor_row_of_a_wrapped_line() {
+    let mut note = String::new();
+    for i in 0..40 {
+        note.push_str(&format!("para {i} {}\n", tall_paragraph(30)));
+    }
+    let mut fixture = ScrollApp::edit(&note, 14);
+    fixture.app.editor.set_cursor(30, 100);
+    fixture.draw();
+    let (screen_row, _) = fixture.app.editor.cursor_screen_row().expect("jump target on screen");
+    assert!(screen_row < fixture.app.editor.editor_area.height as usize);
+    let rows = fixture.editor_rows();
+    let line = fixture.app.editor.line(30).unwrap();
+    let char_at_100 = line.chars().nth(100).unwrap();
+    assert!(rows.iter().any(|row| row.contains(&line.chars().skip(96).take(8).collect::<String>())), "column 100 ({char_at_100}) of line 30 not visible: {rows:?}");
+}

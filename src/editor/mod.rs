@@ -17,7 +17,7 @@ pub use helix::{HelixChange, HelixRangeMode, HelixSelection, HelixSelectionSet, 
 pub use highlighting::MarkdownColors;
 pub use history::HistoryStats;
 use history::{EditOperation, History};
-use wrap::WrapCache;
+use wrap::{WrapCache, WrapKey};
 
 use crossterm::event::KeyEvent;
 use ratatui::{
@@ -370,8 +370,10 @@ pub struct Editor {
     buffer: TextBuffer,
     cursor: Cursor,
     history: History,
-    wrap_cache: WrapCache,
+    wrap_cache: RefCell<WrapCache>,
+    /// First visible logical line, and how many of its wrapped rows are scrolled off above the pane.
     scroll_offset: usize,
+    scroll_clip: usize,
     h_scroll_offset: usize,
     view_height: usize,
     view_width: usize,
@@ -433,6 +435,7 @@ mod highlighting;
 mod navigation;
 mod rendering;
 mod selection;
+mod viewport;
 
 #[cfg(test)]
 mod tests {
@@ -614,6 +617,22 @@ mod tests {
     }
 
     /// Wrapped Up/Down keep the sticky display column for plain ASCII too.
+    /// The cached wrapped heights follow edits and width changes.
+    #[test]
+    fn wrapped_heights_track_edits_and_width() {
+        let mut ed = Editor::new(vec!["abcdefgh".to_string(), "x".to_string()]);
+        ed.set_line_number_mode(LineNumberMode::None);
+        ed.set_view_size(5, 10); // content width 4
+        assert_eq!((ed.line_wrapped_height(0), ed.line_wrapped_height(1)), (2, 1));
+        ed.set_cursor(0, 8);
+        ed.insert_str("ijklmnop");
+        assert_eq!(ed.line_wrapped_height(0), 4);
+        ed.set_view_size(9, 10); // content width 8
+        assert_eq!(ed.line_wrapped_height(0), 2);
+        ed.set_line_wrap(false);
+        assert_eq!(ed.line_wrapped_height(0), 1);
+    }
+
     #[test]
     fn wrapped_navigation_ascii_roundtrip() {
         let mut ed = editor_with("abcdefgh");

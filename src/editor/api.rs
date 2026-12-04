@@ -10,8 +10,9 @@ impl Editor {
             buffer: TextBuffer::from_lines(lines),
             cursor: Cursor::new(),
             history: History::new(),
-            wrap_cache: WrapCache::new(),
+            wrap_cache: RefCell::new(WrapCache::default()),
             scroll_offset: 0,
+            scroll_clip: 0,
             h_scroll_offset: 0,
             view_height: 0,
             view_width: 0,
@@ -218,7 +219,6 @@ impl Editor {
             let cursor_before = self.cursor.pos();
             for row in (start_row..=end_row).rev() {
                 self.buffer.delete_line(row);
-                self.wrap_cache.remove_line(row);
             }
             self.remap_folds_for_deleted_rows(start_row, end_row - start_row + 1);
             let new_row = start_row.min(self.buffer.line_count().saturating_sub(1));
@@ -290,7 +290,6 @@ impl Editor {
                 }
             }
             self.reconcile_fold_anchors();
-            self.wrap_cache.invalidate_from(start_row);
             self.cursor.move_to(start_row, start_col);
             self.cursor.cancel_selection();
             self.history.record(EditOperation::BlockDelete { start_row, end_row, start_col, end_col, deleted_lines }, cursor_before, Position { row: start_row, col: start_col });

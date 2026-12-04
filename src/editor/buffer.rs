@@ -55,11 +55,13 @@ pub struct TextBuffer {
     after: Vec<Arc<String>>,
     cached_snapshot: RefCell<Option<EditorSnapshot>>,
     cached_line_starts: RefCell<Option<Arc<[usize]>>>,
+    /// Bumped by every mutation, so derived per-line data (wrapped heights) can tell when it is stale.
+    revision: u64,
 }
 
 impl Default for TextBuffer {
     fn default() -> Self {
-        Self { before: vec![Arc::new(String::new())], after: Vec::new(), cached_snapshot: RefCell::new(None), cached_line_starts: RefCell::new(None) }
+        Self { before: vec![Arc::new(String::new())], after: Vec::new(), cached_snapshot: RefCell::new(None), cached_line_starts: RefCell::new(None), revision: 0 }
     }
 }
 
@@ -68,7 +70,7 @@ impl TextBuffer {
         if lines.is_empty() {
             return Self::default();
         }
-        Self { before: lines.into_iter().map(Arc::new).collect(), after: Vec::new(), cached_snapshot: RefCell::new(None), cached_line_starts: RefCell::new(None) }
+        Self { before: lines.into_iter().map(Arc::new).collect(), after: Vec::new(), cached_snapshot: RefCell::new(None), cached_line_starts: RefCell::new(None), revision: 0 }
     }
 
     #[inline]
@@ -306,7 +308,11 @@ impl TextBuffer {
             }
         }
     }
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
     fn invalidate_snapshot(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         self.cached_snapshot.get_mut().take();
         self.cached_line_starts.get_mut().take();
     }

@@ -1,103 +1,6 @@
 use super::*;
 
 impl Editor {
-    pub fn update_scroll(&mut self, view_height: usize) {
-        self.view_height = view_height;
-        if view_height == 0 {
-            return;
-        }
-        let (cursor_row, cursor_col) = self.cursor();
-        let line_count = self.buffer.line_count();
-        let effective_scrolloff = self.scrolloff.min(view_height / 2);
-        self.scroll_offset = self.normalize_scroll_row(self.scroll_offset);
-        if cursor_row < self.scroll_offset || self.visible_row_distance(self.scroll_offset, cursor_row) < effective_scrolloff {
-            self.scroll_offset = self.visible_row_at_offset(cursor_row, -(effective_scrolloff as isize));
-        }
-        if self.line_wrap_enabled && self.view_width > 0 {
-            let (cursor_visual_offset, _) = self.cursor_wrapped_position();
-            while self.scroll_offset < cursor_row {
-                let lines_before = self.visual_lines_in_range(self.scroll_offset, cursor_row - 1);
-                let total_lines = lines_before + cursor_visual_offset + 1;
-                if total_lines + effective_scrolloff <= view_height {
-                    break;
-                }
-                let Some(next) = self.next_visible_row(self.scroll_offset) else { break };
-                self.scroll_offset = next;
-            }
-        } else {
-            let cursor_distance = self.visible_row_distance(self.scroll_offset, cursor_row);
-            if cursor_distance + effective_scrolloff >= view_height {
-                let advance = cursor_distance + effective_scrolloff - view_height.saturating_sub(1);
-                self.scroll_offset = self.visible_row_at_offset(self.scroll_offset, advance as isize);
-            }
-        }
-        let max_scroll = line_count.saturating_sub(1);
-        self.scroll_offset = self.normalize_scroll_row(self.scroll_offset.min(max_scroll));
-        if self.view_width > 0 {
-            let effective_width = self.view_width.saturating_sub(1);
-            if cursor_col < self.h_scroll_offset {
-                self.h_scroll_offset = cursor_col;
-            } else if cursor_col >= self.h_scroll_offset + effective_width {
-                self.h_scroll_offset = cursor_col.saturating_sub(effective_width) + 1;
-            }
-        }
-    }
-    pub(super) fn visual_lines_for_row(&self, row: usize, content_width: usize) -> usize {
-        if self.is_row_hidden(row) {
-            return 0;
-        }
-        let line = match self.buffer.line(row) {
-            Some(l) => l,
-            None => return 1,
-        };
-        if line.is_empty() {
-            return 1;
-        }
-        let mut chars = line.chars().peekable();
-        let mut visual_lines = 1;
-        while chars.peek().is_some() {
-            let mut x: usize = 0;
-            if visual_lines > 1 && chars.next_if_eq(&' ').is_some() && chars.peek().is_none() {
-                break;
-            }
-            while chars.peek().is_some() && x < content_width {
-                let ch = chars.next().expect("peeked above");
-                let ch_width = char_display_width(ch, self.tab_width) as usize;
-                x += ch_width;
-            }
-            if chars.peek().is_some() {
-                visual_lines += 1;
-            }
-        }
-        visual_lines
-    }
-    pub(super) fn visual_lines_in_range(&self, start_row: usize, end_row: usize) -> usize {
-        let content_x_offset = self.content_x_offset() as usize;
-        let content_width = self.view_width.saturating_sub(content_x_offset).saturating_sub(self.right_padding as usize).max(1);
-        let mut visual_lines = 0;
-        let end_row = end_row.min(self.buffer.line_count().saturating_sub(1));
-        let mut row = self.normalize_scroll_row(start_row);
-        while row <= end_row {
-            visual_lines += self.visual_lines_for_row(row, content_width);
-            let Some(next_row) = self.next_visible_row(row) else { break };
-            row = next_row;
-        }
-        visual_lines
-    }
-    pub(super) fn ensure_cursor_visible(&mut self) {
-        if self.view_height > 0 {
-            self.update_scroll(self.view_height);
-        }
-    }
-
-    pub fn scroll_offset(&self) -> usize {
-        self.scroll_offset
-    }
-
-    pub fn set_scroll_offset(&mut self, offset: usize) {
-        self.scroll_offset = self.normalize_scroll_row(offset);
-    }
-
     pub fn h_scroll_offset(&self) -> usize {
         self.h_scroll_offset
     }
@@ -253,45 +156,6 @@ impl Editor {
         }
         (visual_line.saturating_sub(1), 0)
     }
-    pub fn line_wrapped_height(&self, row: usize) -> usize {
-        if self.is_row_hidden(row) {
-            return 0;
-        }
-        let content_x_offset = self.content_x_offset() as usize;
-        let content_width = self.view_width.saturating_sub(content_x_offset).saturating_sub(self.right_padding as usize);
-        if content_width == 0 {
-            return 1;
-        }
-        let line = self.buffer.line(row).unwrap_or("");
-        if line.is_empty() {
-            return 1;
-        }
-        let mut display_width: usize = 0;
-        for ch in line.chars() {
-            display_width += char_display_width(ch, self.tab_width) as usize;
-        }
-        display_width.div_ceil(content_width).max(1)
-    }
-
-    /// Center the cursor line on screen (zz command)
-    pub fn center_cursor(&mut self) {
-        let (cursor_row, _) = self.cursor();
-        let half_height = self.view_height / 2;
-        self.scroll_offset = self.visible_row_at_offset(cursor_row, -(half_height as isize));
-    }
-
-    /// Scroll so cursor line is at top of screen (zt command)
-    pub fn scroll_cursor_to_top(&mut self) {
-        let (cursor_row, _) = self.cursor();
-        self.scroll_offset = cursor_row;
-    }
-
-    /// Scroll so cursor line is at bottom of screen (zb command)
-    pub fn scroll_cursor_to_bottom(&mut self) {
-        let (cursor_row, _) = self.cursor();
-        self.scroll_offset = self.visible_row_at_offset(cursor_row, -(self.view_height.saturating_sub(1) as isize));
-    }
-
     pub fn set_view_size(&mut self, width: usize, height: usize) {
         self.view_width = width;
         self.view_height = height;
@@ -306,37 +170,5 @@ impl Editor {
     pub fn content_x_offset(&self) -> u16 {
         let gutter_width = if self.line_number_mode != LineNumberMode::None { self.line_number_width } else { 0 };
         self.left_padding + gutter_width
-    }
-
-    pub fn visual_to_logical_coords(&self, visual_y: usize, visual_x: usize) -> (usize, usize) {
-        if !self.line_wrap_enabled || self.view_width == 0 {
-            let row = self.visible_row_at_offset(self.scroll_offset, visual_y as isize);
-            let col = visual_x + self.h_scroll_offset;
-            return (row, col);
-        }
-        let content_x_offset = self.content_x_offset() as usize;
-        let content_width = self.view_width.saturating_sub(content_x_offset).saturating_sub(self.right_padding as usize);
-        if content_width == 0 {
-            return (self.scroll_offset, 0);
-        }
-        let line_count = self.buffer.line_count();
-        let mut visual_lines_consumed = 0;
-        let mut row = self.scroll_offset;
-        while row < line_count {
-            let row_height = self.visual_lines_for_row(row, content_width);
-            if visual_y < visual_lines_consumed + row_height {
-                return (row, self.col_at_visual_pos(row, visual_y.saturating_sub(visual_lines_consumed), visual_x, content_width));
-            }
-            visual_lines_consumed += row_height;
-            let Some(next_row) = self.next_visible_row(row) else { break };
-            row = next_row;
-        }
-        if line_count > 0 {
-            let last_row = self.last_visible_row();
-            let last_col = self.buffer.line_len(last_row);
-            (last_row, last_col)
-        } else {
-            (0, 0)
-        }
     }
 }

@@ -110,14 +110,36 @@ impl App {
         self.request_highlight_update();
     }
 
+    /// The per-frame editor scroll: the wheel total queued since the last frame moves the viewport (the same
+    /// `row_viewport::apply_wheel` the rendered note uses) and the cursor is pulled inside it; then keyboard cursor
+    /// moves scroll the minimum to keep the cursor in view.
     pub fn update_editor_scroll(&mut self, view_height: usize) {
         self.editor.editor_view_height = view_height;
+        if let Some(delta) = self.editor.wheel.take() {
+            self.editor.scroll_rows(delta);
+            self.pull_editor_cursor_into_view();
+        }
         self.editor.update_scroll(view_height);
         self.editor.editor_scroll_top = self.editor.scroll_offset();
         let rows = self.highlight_row_window();
         if self.editor.mode == Mode::Edit && self.editor.highlight_requested_rows != Some((rows.start, rows.end)) {
             self.request_highlight_update();
         }
+    }
+
+    /// Move the cursor to the nearest visible row after the viewport moved without it (wheel, `zj`/`zk`).
+    pub fn pull_editor_cursor_into_view(&mut self) {
+        let Some((row, col)) = self.editor.cursor_pulled_into_view() else { return };
+        if self.state.config.editor.mode == EditingMode::Helix {
+            let head = self.editor.helix_offset(Position::new(row, col));
+            let selection = match self.editor.helix_primary() {
+                Some(primary) if self.editor.helix.mode == crate::helix::HelixMode::Select => crate::editor::HelixSelection { anchor: primary.anchor, head },
+                _ => crate::editor::HelixSelection::caret(head),
+            };
+            self.editor.helix_set_selections(vec![selection], 0);
+            return;
+        }
+        self.editor.set_cursor_no_scroll(row, col);
     }
 
     fn editor_panel_block(&self, accent: Color, title: String) -> Block<'static> {

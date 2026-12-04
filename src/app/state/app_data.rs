@@ -721,10 +721,8 @@ pub struct DocumentState {
     pub outline_scroll_anchor: Option<usize>,
     /// Set once the content was wheel-scrolled: the viewport then stays put while the cursor moves inside it.
     pub content_viewport_pinned: bool,
-    /// A wheel scroll is waiting for the next frame to pull the cursor into the new viewport.
-    pub content_wheel_pending: bool,
-    /// Screen rows the wheel asked to move the content viewport (down positive) since the last frame.
-    pub content_wheel_delta: i32,
+    /// Wheel notches waiting for the next frame, which moves the viewport and pulls the cursor into it.
+    pub content_wheel: crate::ui::row_viewport::WheelQueue,
     pub content_cursor: usize,
     /// 1-based index of the item at the top of the viewport.
     pub content_scroll_offset: usize,
@@ -763,8 +761,7 @@ impl DocumentState {
             outline_state: ListState::default(),
             outline_scroll_anchor: None,
             content_viewport_pinned: false,
-            content_wheel_pending: false,
-            content_wheel_delta: 0,
+            content_wheel: Default::default(),
             content_cursor: 0,
             content_scroll_offset: 0,
             content_scroll_rows: (0, 0),
@@ -802,6 +799,8 @@ pub struct EditorSession {
     pub floating_cursor_mode: bool,
     pub editor_scroll_top: usize,
     pub editor_view_height: usize,
+    /// Wheel notches waiting for the next frame (see `crate::ui::row_viewport`).
+    pub wheel: crate::ui::row_viewport::WheelQueue,
     pub pending_operator: Option<char>,
     pub pending_delete: Option<DeleteType>,
     pub mouse_button_held: bool,
@@ -832,6 +831,7 @@ impl EditorSession {
             floating_cursor_mode,
             editor_scroll_top: 0,
             editor_view_height: 0,
+            wheel: Default::default(),
             pending_operator: None,
             pending_delete: None,
             mouse_button_held: false,

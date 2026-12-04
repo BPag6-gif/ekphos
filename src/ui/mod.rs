@@ -9,6 +9,7 @@ mod file_picker;
 mod graph_view;
 mod outline;
 mod panel;
+pub mod row_viewport;
 pub mod scroll;
 mod search_dialog;
 pub mod sidebar;
@@ -343,9 +344,8 @@ mod tests {
         assert!(screen.contains("New folder") && screen.contains("New file"), "{screen}");
         assert!(screen.contains('━'), "content scrollbar handle missing:\n{screen}");
         for _ in 0..12 {
-            fixture.app.document.content_wheel_delta += crate::ui::scroll::WHEEL_STEP as i32;
+            fixture.app.document.content_wheel.push(true);
             fixture.app.document.content_viewport_pinned = true;
-            fixture.app.document.content_wheel_pending = true;
             draw(&mut fixture, 100, 20);
         }
         let top = fixture.app.document.content_scroll_offset - 1;

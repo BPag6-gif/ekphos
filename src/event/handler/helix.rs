@@ -1171,11 +1171,9 @@ fn handle_view_key(app: &mut App, character: char) {
             app.editor.editor_scroll_top = app.editor.scroll_offset();
         }
         'j' | 'k' => {
-            let delta = if character == 'j' { 1 } else { -1 };
-            let row = app.editor.visible_row_at_offset(app.editor.scroll_offset(), delta);
-            app.editor.set_scroll_offset(row);
+            app.editor.scroll_rows(if character == 'j' { 1 } else { -1 });
             app.editor.editor_scroll_top = app.editor.scroll_offset();
-            constrain_cursor_to_viewport(app);
+            app.pull_editor_cursor_into_view();
         }
         _ => status(app, "Unavailable view command"),
     }
