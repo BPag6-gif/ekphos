@@ -125,6 +125,17 @@ fn handle_canvas_key(app: &mut App, key: crossterm::event::KeyEvent) -> bool {
         KeyCode::Char('x') => cut(app),
         KeyCode::Char('c') if design.editor.tool == Tool::Freeform => design.awaiting_brush = true,
         KeyCode::Char('0') | KeyCode::Home => design.scroll = (0, 0),
+        // Up/Down pan (Left/Right stay the focus keys; shift+Left/Right pan sideways).
+        KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
+            let rows = match key.code {
+                KeyCode::Up => -1,
+                KeyCode::Down => 1,
+                KeyCode::PageUp => -i32::from(design.canvas_area.height.max(1)),
+                _ => i32::from(design.canvas_area.height.max(1)),
+            };
+            scroll_canvas(app, 0, rows);
+        }
+        KeyCode::Left | KeyCode::Right if key.modifiers.contains(KeyModifiers::SHIFT) => scroll_canvas(app, if key.code == KeyCode::Left { -2 } else { 2 }, 0),
         KeyCode::Char(c) if Tool::from_key(c).is_some() => {
             if let Some(tool) = Tool::from_key(c) {
                 design.editor.set_tool(tool);
@@ -390,7 +401,7 @@ mod tests {
         assert!(fixture.app.design_loaded());
         assert!(screen.contains(" Documentation "), "{screen}");
         assert!(!screen.contains(" Outline "), "{screen}");
-        assert!(screen.contains("Select s"), "{screen}");
+        assert!(screen.contains(" Select  Box  Line  Arrow  Draw x  Text  Erase │"), "{screen}");
         assert!(screen.contains("Keep  me"), "{screen}");
     }
 
@@ -401,6 +412,9 @@ mod tests {
         fixture.key(KeyCode::Char('b'));
         fixture.drag((0, 0), (2, 1), (4, 2));
         let screen = fixture.render();
+        if std::env::var_os("EKPHOS_DUMP").is_some() {
+            println!("{screen}");
+        }
         assert!(screen.contains("┌───┐"), "{screen}");
         fixture.app.flush_design();
         assert_eq!(fixture.saved(), "```asciiflow\n┌───┐\n│   │\n└───┘\n```\n\n# Notes\n\nKeep  me\r\n");
@@ -449,6 +463,23 @@ mod tests {
         assert_eq!(fixture.app.editor.mode, Mode::Normal);
         assert_eq!(fixture.app.state.focus, Focus::Content);
         assert_eq!(fixture.saved(), "```asciiflow\n```\n\nHi # Notes\n\nKeep  me\n");
+    }
+
+    #[test]
+    fn typing_in_the_documentation_autosaves_while_still_editing() {
+        let mut fixture = DesignApp::new(true, BODY);
+        fixture.render();
+        fixture.app.state.focus = Focus::Outline;
+        fixture.key(KeyCode::Enter);
+        assert_eq!(fixture.app.editor.mode, Mode::Edit);
+        fixture.app.editor.set_cursor(2, 0);
+        fixture.key(KeyCode::Char('!'));
+        let (saved, pending) = fixture.app.poll_design_autosave();
+        assert!(!saved && pending.is_some(), "typing starts the countdown");
+        fixture.app.structured.design.dirty_since = Some(std::time::Instant::now() - crate::app::DESIGN_AUTOSAVE_DELAY);
+        assert_eq!(fixture.app.poll_design_autosave(), (true, None));
+        assert_eq!(fixture.app.editor.mode, Mode::Edit, "still typing");
+        assert_eq!(fixture.saved(), "```asciiflow\n```\n\n# Notes\n\n!Keep  me\n");
     }
 
     #[test]

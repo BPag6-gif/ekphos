@@ -336,7 +336,8 @@ impl App {
 
     pub fn cancel_edit(&mut self) {
         if self.design_view_active() {
-            self.design_leave_documentation_edit(false);
+            // The documentation is live (autosaved): leaving it keeps what was typed.
+            self.design_leave_documentation_edit(true);
             return;
         }
         self.editor.helix_end();
@@ -368,7 +369,7 @@ impl App {
 
     pub fn has_unsaved_changes(&self) -> bool {
         if self.design_view_active() {
-            return self.design_documentation_modified();
+            return false; // the documentation is live: leaving it saves it
         }
         if let Some(body) = self.current_note().and_then(|note| note.file_path.as_ref()).and_then(|path| std::fs::read_to_string(path).ok()) {
             let mut note_lines = body.lines();

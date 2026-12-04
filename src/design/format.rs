@@ -21,7 +21,7 @@ pub const INFO: &str = "asciiflow";
 /// Info-string flag for a pure-ASCII drawing.
 pub const ASCII_FLAG: &str = "ascii";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesignFile {
     /// Text before the opening fence (frontmatter / blank lines), verbatim.
     pub prefix: String,
@@ -31,12 +31,6 @@ pub struct DesignFile {
     pub ascii: bool,
     /// The documentation, byte-for-byte.
     pub documentation: String,
-}
-
-impl Default for DesignFile {
-    fn default() -> Self {
-        Self { prefix: String::new(), drawing: String::new(), ascii: false, documentation: String::new() }
-    }
 }
 
 /// Split `source` into lines keeping their terminators.

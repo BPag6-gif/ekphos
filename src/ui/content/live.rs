@@ -312,6 +312,8 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
     }
     let (raw_low, raw_high) = app.editor.live_raw_span();
     let raw_blocks = match (state.line_block.get(raw_low), state.line_block.get(raw_high)) {
+        // A design file's documentation pane shows every block rendered until you type in it.
+        _ if app.design_view_active() && app.editor.mode != crate::app::Mode::Edit => (usize::MAX, usize::MAX),
         (Some(low), Some(high)) => (*low as usize, *high as usize),
         _ => (0, 0),
     };

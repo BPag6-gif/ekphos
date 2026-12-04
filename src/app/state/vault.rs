@@ -65,6 +65,7 @@ impl App {
     }
 
     pub fn load_notes_from_dir(&mut self) {
+        self.flush_design(); // write a pending design autosave before the files move
         let notes_path = self.state.config.notes_path();
         if !notes_path.exists() {
             let _ = fs::create_dir_all(&notes_path);
@@ -589,6 +590,7 @@ impl App {
     }
 
     pub fn delete_current_note(&mut self) -> bool {
+        self.flush_design(); // write a pending design autosave before the files move
         let path = self.vault.sidebar_items.get(self.vault.selected_sidebar_index).and_then(|item| match item.kind {
             SidebarItemKind::Note { note_id } => self.vault.notes.iter().find(|note| note.id == note_id).and_then(|note| note.file_path.clone()),
             SidebarItemKind::Folder(_) => None,
@@ -615,6 +617,7 @@ impl App {
     }
 
     pub fn delete_current_folder(&mut self) -> bool {
+        self.flush_design(); // write a pending design autosave before the files move
         let Some(path) = self.get_selected_folder_path() else {
             return false;
         };
@@ -638,6 +641,7 @@ impl App {
     }
 
     pub fn rename_note(&mut self, new_name: &str) -> bool {
+        self.flush_design(); // write a pending design autosave before the files move
         let new_name = new_name.trim();
         if new_name.is_empty() {
             self.state.dialog_error = Some("Note name cannot be empty".to_string());
@@ -708,6 +712,7 @@ impl App {
     }
 
     pub fn rename_folder(&mut self, new_name: &str) -> bool {
+        self.flush_design(); // write a pending design autosave before the files move
         let new_name = new_name.trim();
         if new_name.is_empty() {
             self.state.dialog_error = Some("Folder name cannot be empty".to_string());
@@ -817,6 +822,7 @@ impl App {
         }
     }
     pub fn paste_cut_item(&mut self) -> Result<(), String> {
+        self.flush_design(); // write a pending design autosave before the files move
         let cut_item = match self.vault.cut_buffer.clone() {
             Some(item) => item,
             None => return Err("Nothing to paste".to_string()),

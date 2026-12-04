@@ -38,45 +38,28 @@ pub fn render_design_view(f: &mut Frame, app: &mut App, area: Rect) {
     let base = surface.map_or(Style::default(), |bg| Style::default().bg(bg));
     let buf = f.buffer_mut();
 
-    // Tool strip: every item is clickable; the active tool is highlighted.
+    // Tool strip: every item is clickable; the active tool is highlighted and each shortcut letter is
+    // underlined. Narrower panes get denser forms (short extras, then tool initials only).
+    let items = (0..3).map(|density| strip_items(&design.editor, design.awaiting_brush, density, &theme, base)).find(|items| strip_width(items) <= strip.width).unwrap_or_else(|| strip_items(&design.editor, design.awaiting_brush, 2, &theme, base));
     let mut x = strip.x;
-    let right = strip.right();
-    let separator = Style::default().fg(theme.border);
-    let mut push = |buf: &mut ratatui::buffer::Buffer, text: &str, style: Style, button: Option<DesignStripButton>, rects: &mut Vec<(Rect, DesignStripButton)>| {
-        let width = unicode_width::UnicodeWidthStr::width(text) as u16;
-        if x >= right {
-            return;
+    for (segments, button) in items {
+        let start = x;
+        let mut complete = true;
+        for (text, style) in segments {
+            let width = unicode_width::UnicodeWidthStr::width(text.as_str()) as u16;
+            if x >= strip.right() {
+                complete = false;
+                break;
+            }
+            let shown = width.min(strip.right() - x);
+            buf.set_stringn(x, strip.y, &text, shown as usize, style);
+            complete &= shown == width;
+            x += shown;
         }
-        let shown = width.min(right - x);
-        buf.set_stringn(x, strip.y, text, shown as usize, style);
-        if let Some(button) = button.filter(|_| shown == width) {
-            rects.push((Rect::new(x, strip.y, width, 1), button));
+        if let Some(button) = button.filter(|_| complete) {
+            design.strip_rects.push((Rect::new(start, strip.y, x - start, 1), button));
         }
-        x += shown;
-    };
-    let mut rects = Vec::new();
-    let editor = &design.editor;
-    for (index, tool) in Tool::ALL.into_iter().enumerate() {
-        if index > 0 {
-            push(buf, "│", separator, None, &mut rects);
-        }
-        let label = if tool == Tool::Freeform { format!(" {} {} [{}] ", tool.label(), tool.key(), editor.brush) } else { format!(" {} {} ", tool.label(), tool.key()) };
-        let style = if editor.tool == tool { Style::default().fg(theme.background).bg(theme.primary).add_modifier(Modifier::BOLD) } else { base.fg(theme.foreground) };
-        push(buf, &label, style, Some(DesignStripButton::Tool(tool)), &mut rects);
     }
-    push(buf, "┃", separator, None, &mut rects);
-    let enabled = |on: bool| if on { base.fg(theme.foreground) } else { base.fg(theme.muted) };
-    push(buf, " ↶ u ", enabled(editor.can_undo()), Some(DesignStripButton::Undo), &mut rects);
-    push(buf, " ↷ U ", enabled(editor.can_redo()), Some(DesignStripButton::Redo), &mut rects);
-    push(buf, "┃", separator, None, &mut rects);
-    push(buf, if editor.ascii { " ASCII m " } else { " Unicode m " }, base.fg(theme.info), Some(DesignStripButton::Charset), &mut rects);
-    push(buf, "┃", separator, None, &mut rects);
-    let copy_label = if editor.selection().is_some() { " Copy selection y " } else { " Copy all y " };
-    push(buf, copy_label, base.fg(theme.foreground), Some(DesignStripButton::Copy), &mut rects);
-    if design.awaiting_brush {
-        push(buf, " type a brush character ", base.fg(theme.warning).add_modifier(Modifier::ITALIC), None, &mut rects);
-    }
-    design.strip_rects = rects;
 
     // Canvas: one lookup per visible cell.
     let (scroll_x, scroll_y) = design.scroll;
@@ -111,6 +94,13 @@ pub fn render_documentation(f: &mut Frame, app: &mut App, area: Rect) {
     if area.width < 4 || area.height < 3 {
         return;
     }
+    if app.is_outline_minimized() {
+        // Collapsed pane: just its frame (grow it or expand it again to read the documentation).
+        let theme = &app.state.theme;
+        let frame = PanelFrame { style: app.state.config.style, theme, title: String::new(), focused: app.state.focus == Focus::Outline, accent: theme.primary, surface: panel_surface(&app.state.config, theme, SurfaceKind::Side) };
+        render_panel(f, &frame, area);
+        return;
+    }
     let block = app.documentation_block();
     app.editor.set_block(block);
     let layout = editor_layout(false, app.state.config.style, area);
@@ -136,4 +126,67 @@ pub fn render_documentation(f: &mut Frame, app: &mut App, area: Rect) {
     }
     let rows = Rect { x: layout.area.x, y: layout.area.y + 1, width: layout.area.width, height: layout.inner_height as u16 };
     app.editor.render_scrollbar(f, &app.state.theme, layout.area, rows);
+}
+
+type StripItem = (Vec<(String, Style)>, Option<DesignStripButton>);
+
+fn strip_width(items: &[StripItem]) -> u16 {
+    items.iter().flat_map(|(segments, _)| segments).map(|(text, _)| unicode_width::UnicodeWidthStr::width(text.as_str()) as u16).sum()
+}
+
+/// The strip's items: tools, history, character set, copy (and the brush prompt while it waits).
+/// `density` 0 is the roomiest; 1 shortens the extras; 2 also cuts tool names to their shortcut initial.
+fn strip_items(editor: &crate::design::DesignEditor, awaiting_brush: bool, density: u8, theme: &crate::config::Theme, base: Style) -> Vec<StripItem> {
+    let compact = density >= 2;
+    let short = density >= 1;
+    let separator = || (vec![("│".to_string(), base.fg(theme.border))], None);
+    let mut items = Vec::new();
+    for tool in Tool::ALL {
+        let style = if editor.tool == tool { Style::default().fg(theme.background).bg(theme.primary).add_modifier(Modifier::BOLD) } else { base.fg(theme.foreground) };
+        let label = tool.label();
+        let split = label.char_indices().nth(1).map_or(label.len(), |(index, _)| index);
+        let mut segments = vec![(" ".to_string(), style), (label[..split].to_string(), style.add_modifier(Modifier::UNDERLINED))];
+        if !compact {
+            segments.push((label[split..].to_string(), style));
+        }
+        if tool == Tool::Freeform {
+            segments.push((format!(" {}", editor.brush), style));
+        }
+        segments.push((" ".to_string(), style));
+        items.push((segments, Some(DesignStripButton::Tool(tool))));
+    }
+    let enabled = |on: bool| if on { base.fg(theme.foreground) } else { base.fg(theme.muted) };
+    let key = |text: &str, style: Style| (text.to_string(), style.add_modifier(Modifier::UNDERLINED));
+    let plain = |text: &str, style: Style| (text.to_string(), style);
+    items.push(separator());
+    let undo = enabled(editor.can_undo());
+    let redo = enabled(editor.can_redo());
+    if compact {
+        items.push((vec![plain(" ↶ ", undo)], Some(DesignStripButton::Undo)));
+        items.push((vec![plain(" ↷ ", redo)], Some(DesignStripButton::Redo)));
+    } else if short {
+        items.push((vec![plain(" ↶", undo), key("u", undo), plain(" ", undo)], Some(DesignStripButton::Undo)));
+        items.push((vec![plain(" ↷", redo), key("U", redo), plain(" ", redo)], Some(DesignStripButton::Redo)));
+    } else {
+        items.push((vec![plain(" ↶ ", undo), key("u", undo), plain(" ", undo)], Some(DesignStripButton::Undo)));
+        items.push((vec![plain(" ↷ ", redo), key("U", redo), plain(" ", redo)], Some(DesignStripButton::Redo)));
+    }
+    items.push(separator());
+    let info = base.fg(theme.info);
+    let glyph = if editor.ascii { "+" } else { "┼" };
+    let charset = if compact {
+        vec![plain(&format!(" {glyph} "), info)]
+    } else if short {
+        vec![plain(&format!(" {glyph}"), info), key("m", info), plain(" ", info)]
+    } else {
+        vec![plain(if editor.ascii { " ASCII " } else { " Unicode " }, info), key("m", info), plain(" ", info)]
+    };
+    items.push((charset, Some(DesignStripButton::Charset)));
+    items.push(separator());
+    let text = base.fg(theme.foreground);
+    items.push((if compact { vec![plain(" Copy ", text)] } else { vec![plain(" Copy ", text), key("y", text), plain(" ", text)] }, Some(DesignStripButton::Copy)));
+    if awaiting_brush {
+        items.push((vec![plain(" type a brush character ", base.fg(theme.warning).add_modifier(Modifier::ITALIC))], None));
+    }
+    items
 }

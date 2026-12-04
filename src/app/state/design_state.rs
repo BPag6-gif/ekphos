@@ -37,6 +37,8 @@ pub struct DesignViewState {
     pub saved_revision: u64,
     pub saved_documentation_revision: u64,
     pub seen_generation: u64,
+    /// The documentation editor revision the autosave countdown last saw (typing restarts the countdown).
+    pub watched_documentation_revision: u64,
     pub dirty_since: Option<std::time::Instant>,
     /// Top-left canvas cell shown in the pane.
     pub scroll: (i32, i32),
@@ -121,6 +123,7 @@ impl App {
             path,
             documentation_text: self.editor.text(),
             saved_documentation_revision: self.editor.revision(),
+            watched_documentation_revision: self.editor.revision(),
             file,
             saved_body: body,
             seen_generation: self.document.document_generation,
@@ -159,9 +162,9 @@ impl App {
         design.note_id.is_some() && (design.editor.revision() != design.saved_revision || self.editor.revision() != design.saved_documentation_revision)
     }
 
-    /// Start (or keep) the autosave countdown after a change.
+    /// Restart the autosave countdown after a change (the save happens once changes pause).
     pub fn design_changed(&mut self) {
-        if self.design_dirty() && self.structured.design.dirty_since.is_none() {
+        if self.design_dirty() {
             self.structured.design.dirty_since = Some(self.dependencies.clock.now());
         }
     }
@@ -188,6 +191,11 @@ impl App {
         let (Some(note_id), Some(path)) = (self.structured.design.note_id, self.structured.design.path.clone()) else { return false };
         let (body, documentation, documentation_text) = self.design_body();
         let is_current = self.current_note().map(|note| note.id) == Some(note_id);
+        // A design file deleted or moved away while closed is not resurrected by a late save.
+        if !is_current && !path.exists() {
+            self.structured.design.dirty_since = None;
+            return false;
+        }
         if body != self.structured.design.saved_body || !path.exists() {
             if is_current {
                 if !self.persist_active_body(body.clone()) {
@@ -232,9 +240,13 @@ impl App {
 
     /// Save now if anything changed since the last save.
     pub fn flush_design(&mut self) {
-        if self.design_dirty() && (self.structured.design.editor.revision() != self.structured.design.saved_revision || self.design_documentation_modified()) {
+        if !self.design_dirty() {
+            self.structured.design.dirty_since = None;
+        } else if self.structured.design.editor.revision() != self.structured.design.saved_revision || self.design_documentation_modified() {
             self.persist_design();
         } else {
+            // The documentation was edited back to its saved text: nothing to write.
+            self.structured.design.saved_documentation_revision = self.editor.revision();
             self.structured.design.dirty_since = None;
         }
     }
@@ -245,13 +257,24 @@ impl App {
         if self.structured.design.note_id.is_none() {
             return (false, None);
         }
-        self.design_changed();
+        let revision = self.editor.revision();
+        if revision != self.structured.design.watched_documentation_revision {
+            // Typing in the documentation restarts the countdown, like drawing does.
+            self.structured.design.watched_documentation_revision = revision;
+            self.design_changed();
+        } else if self.structured.design.dirty_since.is_none() && self.design_dirty() {
+            self.design_changed();
+        }
         let Some(since) = self.structured.design.dirty_since else { return (false, None) };
         let elapsed = self.dependencies.clock.now().saturating_duration_since(since);
         if elapsed < DESIGN_AUTOSAVE_DELAY || self.structured.design.editor.is_dragging() {
             return (false, Some(DESIGN_AUTOSAVE_DELAY.saturating_sub(elapsed).max(std::time::Duration::from_millis(1))));
         }
         self.flush_design();
+        if self.structured.design.dirty_since.is_some() {
+            // The save failed (already reported): try again after another quiet period, not every tick.
+            self.structured.design.dirty_since = Some(self.dependencies.clock.now());
+        }
         (true, None)
     }
 

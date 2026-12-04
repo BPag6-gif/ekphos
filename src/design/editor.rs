@@ -45,7 +45,7 @@ impl Tool {
             Tool::Box => 'b',
             Tool::Line => 'l',
             Tool::Arrow => 'a',
-            Tool::Freeform => 'f',
+            Tool::Freeform => 'd',
             Tool::Text => 't',
             Tool::Erase => 'e',
         }

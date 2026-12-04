@@ -201,7 +201,7 @@ impl App {
         }
         let (panel_name, collapsed, current_width) = match self.state.focus {
             Focus::Sidebar => ("Sidebar", self.state.sidebar_collapsed, self.state.config.sidebar_width_percent),
-            Focus::Outline => ("Outline", self.state.outline_collapsed, self.state.config.outline_width_percent),
+            Focus::Outline => (if self.design_view_active() { "Documentation" } else { "Outline" }, self.state.outline_collapsed, self.state.config.outline_width_percent),
             Focus::Content => {
                 self.state.status_message = Some("Focus the sidebar or outline to resize".to_string());
                 return;
