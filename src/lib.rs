@@ -4,6 +4,7 @@ pub mod canvas;
 pub mod clipboard;
 pub mod config;
 pub mod core;
+pub mod design;
 pub(crate) mod diagram;
 pub(crate) mod diagram_text;
 pub mod editor;
