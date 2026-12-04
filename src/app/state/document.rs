@@ -84,6 +84,23 @@ fn push_callout(parsed: &mut ParsedDocument, document: &DocumentSnapshot, header
 fn same_item_layout(previous: &[ContentItem], current: &[ContentItem]) -> bool {
     previous.len() == current.len() && previous.iter().zip(current).all(|(previous, current)| std::mem::discriminant(previous) == std::mem::discriminant(current) && previous.source_line() == current.source_line())
 }
+/// The items of one markdown block parsed on its own (the live editor renders each block separately, through
+/// the same parser and renderers as the note view). `frontmatter_end`: the block is a frontmatter block whose
+/// closing `---` is on that line.
+pub(crate) struct ParsedBlock {
+    pub items: Vec<ContentItem>,
+    pub tables: Vec<TableMetadata>,
+    pub links: Vec<LinkInfo>,
+    pub link_ranges: Vec<DocumentLinkRange>,
+}
+
+pub(crate) fn parse_markdown_block(document: &DocumentSnapshot, frontmatter_end: Option<usize>, wiki_exists: &dyn Fn(&str) -> bool) -> ParsedBlock {
+    let frontmatter = frontmatter_end.map(|_| CompactFrontmatter { tags: Box::default(), date: None });
+    let content_start_line = frontmatter_end.map_or(0, |end| end + 1);
+    let parsed = parse_document(document, frontmatter.as_ref(), content_start_line, false, false, wiki_exists);
+    ParsedBlock { items: parsed.items, tables: parsed.tables, links: parsed.links, link_ranges: parsed.link_ranges }
+}
+
 fn parse_document(document: &DocumentSnapshot, frontmatter: Option<&CompactFrontmatter>, content_start_line: usize, frontmatter_hidden: bool, show_tags: bool, wiki_exists: &dyn Fn(&str) -> bool) -> ParsedDocument {
     let mut parsed = ParsedDocument { items: Vec::with_capacity(document.line_count()), tables: Vec::new(), outline: Vec::new(), links: Vec::new(), link_ranges: Vec::with_capacity(document.line_count()) };
     let mut line_index = 0usize;

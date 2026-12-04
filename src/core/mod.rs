@@ -4,6 +4,7 @@ pub mod divider;
 pub mod latex;
 pub mod latex_unicode;
 pub mod markdown;
+pub mod streaming_heal;
 
 use serde::{Deserialize, Serialize};
 use std::fmt;

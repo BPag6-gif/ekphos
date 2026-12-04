@@ -502,16 +502,15 @@ pub(super) fn render_table_row(f: &mut Frame, document: &DocumentSnapshot, cells
     }
 }
 
-pub(super) fn render_inline_image_with_cursor(f: &mut Frame, app: &mut App, item_index: usize, path: DocumentRange, area: Rect, viewport: Rect, selection: (bool, bool)) {
+pub(super) fn render_inline_image_with_cursor(f: &mut Frame, app: &mut App, item_index: usize, path: &str, area: Rect, viewport: Rect, selection: (bool, bool)) {
     let (is_cursor, is_hovered) = selection;
-    let path = app.document_slice(path).to_owned();
     let configured_height = app.state.config.effective_image_height();
     let configured_area = Rect { height: configured_height, ..area };
     let visible_area = configured_area.intersection(viewport);
-    let normalized_path = normalize_image_destination(&path);
+    let normalized_path = normalize_image_destination(path);
     let is_remote = normalized_path.starts_with("http://") || normalized_path.starts_with("https://");
     let is_pending = is_remote && app.is_image_pending(&normalized_path);
-    let resolved_path = app.resolve_image_path(&path);
+    let resolved_path = app.resolve_image_path(path);
     let resolved_path_str = resolved_path.as_ref().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
     let state_key = standalone_image_state_key(item_index, &resolved_path_str);
     let is_cached = app.is_image_cached(&resolved_path_str);
@@ -567,13 +566,37 @@ pub(super) fn render_inline_image_with_cursor(f: &mut Frame, app: &mut App, item
 /// Render inline image thumbnails below text content
 /// Returns the number of thumbnail rows rendered
 pub(super) fn render_inline_thumbnails(f: &mut Frame, app: &mut App, item_index: usize, area: Rect, viewport: Rect, heights: (u16, u16), is_cursor_line: bool) -> u16 {
-    let (text_height, image_height) = heights;
     let link_range = app.document.document_link_ranges.get(item_index).copied().unwrap_or_default();
     let task_offset = usize::from(matches!(app.document.content_items.get(item_index), Some(ContentItem::TaskItem { .. })) && link_range.len > 0);
     let image_count = app.inline_image_count_at(item_index);
     if image_count == 0 {
         return 0;
     }
+    let images: Vec<(String, usize)> = (0..link_range.len as usize)
+        .filter_map(|link_offset| match app.document.document_links.get(link_range.start as usize + link_offset) {
+            Some(LinkInfo::Image { path, .. }) => Some((path.clone(), link_offset + task_offset)),
+            _ => None,
+        })
+        .collect();
+    let selected = is_cursor_line.then_some(app.document.selected_link_index);
+    draw_inline_thumbnails(f, app, InlineThumbnails { item_index, images: &images, selected, record_hits: true }, area, viewport, heights);
+    inline_thumbnails_height(image_count, area.width, heights.1)
+}
+
+/// The inline preview images of one item: `(path, selection index)` each, drawn under its text.
+pub(super) struct InlineThumbnails<'a> {
+    /// Image-state key namespace (the item index in the note view).
+    pub(super) item_index: usize,
+    pub(super) images: &'a [(String, usize)],
+    /// Selection index of the selected link when the item has the cursor.
+    pub(super) selected: Option<usize>,
+    /// Record hit rects for hover/click (the note view only).
+    pub(super) record_hits: bool,
+}
+
+pub(super) fn draw_inline_thumbnails(f: &mut Frame, app: &mut App, thumbnails: InlineThumbnails<'_>, area: Rect, viewport: Rect, heights: (u16, u16)) {
+    let InlineThumbnails { item_index, images, selected, record_hits } = thumbnails;
+    let (text_height, image_height) = heights;
     let secondary_color = app.state.theme.secondary;
     let error_color = app.state.theme.error;
     let info_color = app.state.theme.info;
@@ -582,13 +605,8 @@ pub(super) fn render_inline_thumbnails(f: &mut Frame, app: &mut App, item_index:
     let thumbnail_width = inline_thumbnail_width(area.width, image_height);
     let per_row = inline_thumbnails_per_row(area.width, image_height);
     let mut image_index = 0usize;
-    for link_offset in 0..link_range.len as usize {
-        let link_index = link_range.start as usize + link_offset;
-        let Some(LinkInfo::Image { path, .. }) = app.document.document_links.get(link_index) else {
-            continue;
-        };
-        let path = path.clone();
-        let selection_index = link_offset + task_offset;
+    for (path, selection_index) in images {
+        let selection_index = *selection_index;
         let row = image_index / per_row;
         let column = image_index % per_row;
         let y_offset = text_height.saturating_add(u16::try_from(row).unwrap_or(u16::MAX).saturating_mul(image_height));
@@ -598,14 +616,16 @@ pub(super) fn render_inline_thumbnails(f: &mut Frame, app: &mut App, item_index:
         if thumb_area.height == 0 || thumb_area.width == 0 {
             break;
         }
-        app.state.inline_image_rects.push(InlineImageRect { item_index, selection_index, rect: thumb_area });
-        let normalized_path = normalize_image_destination(&path);
+        if record_hits {
+            app.state.inline_image_rects.push(InlineImageRect { item_index, selection_index, rect: thumb_area });
+        }
+        let normalized_path = normalize_image_destination(path);
         let is_remote = normalized_path.starts_with("http://") || normalized_path.starts_with("https://");
-        let resolved_path = app.resolve_image_path(&path);
+        let resolved_path = app.resolve_image_path(path);
         let resolved_path_str = resolved_path.as_ref().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
         let state_key = inline_image_state_key(item_index, selection_index, &resolved_path_str);
         let is_pending = is_remote && app.is_image_pending(&normalized_path);
-        let is_selected = is_cursor_line && app.document.selected_link_index == selection_index;
+        let is_selected = selected == Some(selection_index);
         let is_hovered = app.state.mouse_hover_inline_image == Some((item_index, selection_index));
         let title = if is_pending {
             " Loading... "
@@ -646,7 +666,6 @@ pub(super) fn render_inline_thumbnails(f: &mut Frame, app: &mut App, item_index:
         }
         image_index += 1;
     }
-    inline_thumbnails_height(image_count, area.width, image_height)
 }
 
 pub(super) fn render_details(f: &mut Frame, document: &DocumentSnapshot, summary: Option<DocumentRange>, content_lines: &[u32], is_open: bool, context: RenderContext<'_>) {

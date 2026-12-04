@@ -2,20 +2,21 @@ use super::*;
 
 impl Widget for &Editor {
     fn render(self, area: Rect, buf: &mut RatatuiBuffer) {
-        let inner_area = if let Some(ref block) = self.block {
-            let inner = block.inner(area);
-            block.clone().render(area, buf);
-            inner
-        } else {
-            area
-        };
+        let inner_area = self.render_frame(area, buf);
         if inner_area.width == 0 || inner_area.height == 0 {
             return;
         }
+        let line_count = self.buffer.line_count();
         if self.line_wrap_enabled {
-            self.render_wrapped(inner_area, buf);
+            self.render_wrapped_rows(inner_area, buf, self.scroll_offset.min(line_count), self.scroll_clip, line_count);
+            if self.buffer.is_empty() {
+                self.render_cursor_at(buf, self.text_start_x(inner_area), inner_area.y, ' ', Style::default());
+            }
         } else {
-            self.render_no_wrap(inner_area, buf);
+            self.render_no_wrap_rows(inner_area, buf, self.scroll_offset, line_count);
+            if line_count <= self.scroll_offset {
+                self.render_cursor_at(buf, self.text_start_x(inner_area), inner_area.y, ' ', Style::default());
+            }
         }
     }
 }
@@ -31,6 +32,41 @@ fn row_cell_y(screen_y: i32, top_y: i32) -> u16 {
 }
 
 impl Editor {
+    /// Draw the pane's border block (if any) and return the area inside it.
+    pub fn render_frame(&self, area: Rect, buf: &mut RatatuiBuffer) -> Rect {
+        match self.block {
+            Some(ref block) => {
+                let inner = block.inner(area);
+                block.clone().render(area, buf);
+                inner
+            }
+            None => area,
+        }
+    }
+
+    fn text_start_x(&self, area: Rect) -> u16 {
+        let gutter_width = if self.line_number_mode != LineNumberMode::None { self.line_number_width } else { 0 };
+        area.x + self.left_padding + gutter_width
+    }
+
+    /// Draw source lines `first_row..end_row` as editable text from the top of `area`, the first `clip` rows of
+    /// `first_row` scrolled off above it (wrapping as configured). The live editor draws the block holding the
+    /// cursor through this, exactly as the plain editor draws every line.
+    pub fn render_source_rows(&self, area: Rect, buf: &mut RatatuiBuffer, first_row: usize, clip: usize, end_row: usize) {
+        if area.width == 0 || area.height == 0 {
+            return;
+        }
+        let end_row = end_row.min(self.buffer.line_count());
+        if self.line_wrap_enabled {
+            self.render_wrapped_rows(area, buf, first_row.min(end_row), clip, end_row);
+        } else {
+            self.render_no_wrap_rows(area, buf, first_row, end_row);
+        }
+        if self.buffer.is_empty() {
+            self.render_cursor_at(buf, self.text_start_x(area), area.y, ' ', Style::default());
+        }
+    }
+
     /// Renders a cursor at the given position in the buffer
     fn render_cursor_at(&self, buf: &mut RatatuiBuffer, x: u16, y: u16, ch: char, base_style: Style) {
         if let Some(cell) = buf.cell_mut((x, y)) {
@@ -55,7 +91,7 @@ impl Editor {
     pub fn uses_native_cursor(&self) -> bool {
         matches!(self.cursor_shape, CursorShape::Bar)
     }
-    fn render_wrapped(&self, area: Rect, buf: &mut RatatuiBuffer) {
+    fn render_wrapped_rows(&self, area: Rect, buf: &mut RatatuiBuffer, first_row: usize, clip: usize, end_row: usize) {
         let gutter_width = if self.line_number_mode != LineNumberMode::None { self.line_number_width } else { 0 };
         let content_start_x = area.x + self.left_padding + gutter_width;
         let content_end_x = area.x + area.width.saturating_sub(self.right_padding);
@@ -72,12 +108,12 @@ impl Editor {
             self.effective_selection_range()
         };
         let block_selection = self.visual_block_selection;
-        let line_count = self.buffer.line_count();
-        let mut row = self.scroll_offset.min(line_count);
+        let line_count = end_row;
+        let mut row = first_row;
         // Rows of the first line scrolled off above the pane are laid out like the rest but not drawn.
         let top_y = i32::from(area.y);
         let bottom_y = i32::from(area.y) + i32::from(area.height);
-        let mut screen_y = top_y - self.scroll_clip as i32;
+        let mut screen_y = top_y - clip as i32;
         while row < line_count {
             if screen_y >= bottom_y {
                 break;
@@ -185,11 +221,8 @@ impl Editor {
             let Some(next_row) = self.next_visible_row(row) else { break };
             row = next_row;
         }
-        if self.buffer.is_empty() {
-            self.render_cursor_at(buf, content_start_x, area.y, ' ', Style::default());
-        }
     }
-    fn render_no_wrap(&self, area: Rect, buf: &mut RatatuiBuffer) {
+    fn render_no_wrap_rows(&self, area: Rect, buf: &mut RatatuiBuffer, first_row: usize, end_row: usize) {
         let gutter_width = if self.line_number_mode != LineNumberMode::None { self.line_number_width } else { 0 };
         let content_start_x = area.x + self.left_padding + gutter_width;
         let content_end_x = area.x + area.width.saturating_sub(self.right_padding);
@@ -204,8 +237,8 @@ impl Editor {
         let block_selection = self.visual_block_selection;
         let h_scroll = self.h_scroll_offset;
         let mut y = area.y;
-        let mut row = self.scroll_offset;
-        while row < self.buffer.line_count() {
+        let mut row = first_row;
+        while row < end_row {
             if y >= area.y + area.height {
                 break;
             }
@@ -275,9 +308,6 @@ impl Editor {
             y += 1;
             let Some(next_row) = self.next_visible_row(row) else { break };
             row = next_row;
-        }
-        if self.buffer.line_count() <= self.scroll_offset {
-            self.render_cursor_at(buf, content_start_x, area.y, ' ', Style::default());
         }
     }
 

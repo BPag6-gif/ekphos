@@ -21,6 +21,8 @@ mod event_loop;
 mod footer;
 mod graph;
 mod helix;
+#[cfg(test)]
+mod live_editor_tests;
 mod mouse;
 #[cfg(test)]
 mod scroll_tests;

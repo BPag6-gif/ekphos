@@ -108,13 +108,8 @@ pub(super) fn prepare_diagrams(app: &mut App, viewport: Size, render_images: boo
         return states;
     }
     if diagram_text_mode(app) {
-        let width = text_fit_width(diagram_card_width(viewport.width));
         for (index, source) in diagrams {
-            states[index] = Some(match cached_diagram_text(app, &source, width, true) {
-                Ok(diagram) => DiagramBlockState::Text { diagram },
-                Err(TextError::Unsupported) => DiagramBlockState::Unsupported,
-                Err(TextError::Parse(message)) => DiagramBlockState::Failed { message },
-            });
+            states[index] = Some(text_diagram_state(app, &source, viewport.width));
         }
         return states;
     }
@@ -139,6 +134,15 @@ pub(super) fn prepare_diagrams(app: &mut App, viewport: Size, render_images: boo
         });
     }
     states
+}
+
+/// The Unicode text layout of diagram `source` in a pane `pane_width` columns wide.
+pub(super) fn text_diagram_state(app: &mut App, source: &str, pane_width: u16) -> DiagramBlockState {
+    match cached_diagram_text(app, source, text_fit_width(diagram_card_width(pane_width)), true) {
+        Ok(diagram) => DiagramBlockState::Text { diagram },
+        Err(TextError::Unsupported) => DiagramBlockState::Unsupported,
+        Err(TextError::Parse(message)) => DiagramBlockState::Failed { message },
+    }
 }
 
 /// Inline text diagrams are fitted inside the card's borders and one column of padding.

@@ -814,6 +814,10 @@ pub struct EditorSession {
     pub highlight_version: u64,
     pub(crate) highlight_requested_rows: Option<(usize, usize)>,
     pub highlight_pending: bool,
+    /// Live (WYSIWYG) editor caches: block segmentation and rendered-block models.
+    pub live: crate::ui::LiveEditorState,
+    /// Live mode: `(cursor, buffer revision)` when the wheel last moved the viewport away from the cursor.
+    pub live_scroll_detached: Option<((usize, usize), u64)>,
 }
 
 impl EditorSession {
@@ -845,10 +849,13 @@ impl EditorSession {
             highlight_version: 0,
             highlight_requested_rows: None,
             highlight_pending: false,
+            live: Default::default(),
+            live_scroll_detached: None,
         }
     }
     pub(crate) fn replace(&mut self, editor: Editor) {
         self.inner = editor;
+        self.live = Default::default();
     }
 
     pub fn sync_scroll_offset(&mut self) {

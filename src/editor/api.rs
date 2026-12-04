@@ -11,6 +11,7 @@ impl Editor {
             cursor: Cursor::new(),
             history: History::new(),
             wrap_cache: RefCell::new(WrapCache::default()),
+            live_rows: None,
             scroll_offset: 0,
             scroll_clip: 0,
             h_scroll_offset: 0,
