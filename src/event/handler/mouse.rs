@@ -133,6 +133,14 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
             MouseEventKind::Down(MouseButton::Left) => {
                 let in_sidebar_area = app.state.sidebar_area.width > 0 && mouse_x >= app.state.sidebar_area.x && mouse_x < app.state.sidebar_area.x + app.state.sidebar_area.width && mouse_y >= app.state.sidebar_area.y && mouse_y < app.state.sidebar_area.y + app.state.sidebar_area.height;
                 let in_outline_area = app.state.outline_area.width > 0 && mouse_x >= app.state.outline_area.x && mouse_x < app.state.outline_area.x + app.state.outline_area.width && mouse_y >= app.state.outline_area.y && mouse_y < app.state.outline_area.y + app.state.outline_area.height;
+                // Any click inside a pane moves the focus highlight to that pane.
+                if in_sidebar_area {
+                    app.state.focus = Focus::Sidebar;
+                } else if in_outline_area {
+                    app.state.focus = Focus::Outline;
+                } else if in_content_area {
+                    app.state.focus = Focus::Content;
+                }
                 if in_sidebar_area {
                     let list_top = crate::ui::sidebar::sidebar_list_top(app.state.sidebar_area);
                     let clicked_row = (mouse_y >= list_top).then(|| app.vault.sidebar_scroll + (mouse_y - list_top) as usize);
@@ -912,6 +920,20 @@ mod tests {
         fn beta_click(&self, kind: MouseEventKind) -> crossterm::event::MouseEvent {
             crossterm::event::MouseEvent { kind, column: 1, row: self.beta_sidebar_index() as u16 + 1, modifiers: KeyModifiers::NONE }
         }
+    }
+
+    #[test]
+    fn clicking_inside_a_pane_moves_the_focus_highlight_there() {
+        let mut fixture = SidebarApp::new();
+        fixture.app.state.outline_area = Rect::new(80, 0, 20, 20);
+        fixture.app.state.focus = Focus::Outline;
+        let click = |column, row| crossterm::event::MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column, row, modifiers: KeyModifiers::NONE };
+        handle_mouse_event(&mut fixture.app, click(55, 18));
+        assert_eq!(fixture.app.state.focus, Focus::Content, "click in contents focuses contents");
+        handle_mouse_event(&mut fixture.app, click(90, 18));
+        assert_eq!(fixture.app.state.focus, Focus::Outline, "click on empty outline space focuses outline");
+        handle_mouse_event(&mut fixture.app, click(5, 18));
+        assert_eq!(fixture.app.state.focus, Focus::Sidebar, "click on empty sidebar space focuses sidebar");
     }
 
     #[test]
