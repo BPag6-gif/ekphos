@@ -12,7 +12,7 @@
 use ratatui::layout::{Position, Rect};
 use ratatui_interact::traits::ClickRegionRegistry;
 
-use crate::app::{App, CanvasMenuAction, CanvasOverlay, CanvasResizeHandle, ContentItem, DialogState, FooterButton, Mode, SearchPickerState, SidebarAction, TaskFilterKind, WikiLinkInfo};
+use crate::app::{App, CanvasMenuAction, CanvasOverlay, CanvasResizeHandle, ContentItem, DialogState, FooterButton, Mode, SearchPickerState, TaskFilterKind, ToolbarAction, WikiLinkInfo};
 use crate::canvas::CanvasSide;
 use crate::pointer::PointerShape;
 use crate::vault::VaultFileKind;
@@ -22,8 +22,12 @@ use crate::vault::VaultFileKind;
 pub enum Target {
     /// A visible sidebar row (index into `vault.sidebar_items`).
     SidebarItem(usize),
-    /// A create icon on the sidebar's action row.
-    SidebarAction(SidebarAction),
+    /// An item of the file tree toolbar row (also the expand button on the collapsed rail).
+    Toolbar(ToolbarAction),
+    /// A row of the toolbar's directory drop-down (index into `toolbar.dropdown_entries`).
+    ToolbarDropdownItem(usize),
+    /// The directory drop-down's border and separator.
+    ToolbarDropdown,
     /// The sidebar panel where no row is.
     SidebarBlank,
     /// A visible outline row (index into `document.outline`).
@@ -79,7 +83,8 @@ impl Target {
     pub fn pointer_shape(&self) -> PointerShape {
         match self {
             Self::SidebarItem(_)
-            | Self::SidebarAction(_)
+            | Self::Toolbar(_)
+            | Self::ToolbarDropdownItem(_)
             | Self::OutlineItem(_)
             | Self::InlineImage { .. }
             | Self::FooterButton(_)
@@ -104,7 +109,7 @@ impl Target {
             | Self::PropertiesClose => PointerShape::Pointer,
             Self::DesignCanvas => PointerShape::Crosshair,
             Self::Editor | Self::ContentItem(_) => PointerShape::Text,
-            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::Backdrop => PointerShape::Default,
+            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::ToolbarDropdown | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::Backdrop => PointerShape::Default,
         }
     }
 }
@@ -263,6 +268,7 @@ pub fn build(app: &mut App, screen: Rect) {
 fn register_all(app: &App, regions: &mut ClickRegions, screen: Rect) {
     let overlay_modal = app.state.dialog != DialogState::None || app.state.show_welcome || app.state.show_changelog || !matches!(app.search.search_picker, SearchPickerState::Closed) || app.state.keybinding_warning.is_some();
     register_base(app, regions);
+    register_toolbar_dropdown(app, regions);
     let footer_active = app.state.footer.settings_menu.is_some() || (!overlay_modal && !app.canvas_editor_active());
     if app.state.footer.settings_menu.is_some() {
         regions.register(screen, Target::Backdrop);
@@ -291,6 +297,18 @@ fn register_all(app: &App, regions: &mut ClickRegions, screen: Rect) {
     }
 }
 
+/// The open directory drop-down floats above every pane.
+fn register_toolbar_dropdown(app: &App, regions: &mut ClickRegions) {
+    let toolbar = &app.state.toolbar;
+    if !toolbar.dropdown_open || !app.toolbar_active() {
+        return;
+    }
+    regions.register(toolbar.dropdown_area, Target::ToolbarDropdown);
+    for (rect, index) in &toolbar.dropdown_rows {
+        regions.register(*rect, Target::ToolbarDropdownItem(*index));
+    }
+}
+
 /// The panes: sidebar, outline and the document (or the editor in edit mode).
 fn register_base(app: &App, regions: &mut ClickRegions) {
     let normal = app.editor.mode == Mode::Normal;
@@ -300,7 +318,8 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
         regions.register(sidebar, Target::SidebarBlank);
         if normal {
             let top = crate::ui::sidebar::sidebar_list_top(sidebar);
-            let rows = sidebar.height.saturating_sub(style.vertical_inset()) as usize;
+            // One row less than the panel's inner height: the toolbar row sits above the list.
+            let rows = sidebar.height.saturating_sub(style.vertical_inset() + 1) as usize;
             let items = app.vault.sidebar_items.len();
             for row in 0..rows {
                 let index = app.vault.sidebar_scroll + row;
@@ -309,9 +328,11 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
                 }
                 regions.register(Rect::new(sidebar.x, top + row as u16, sidebar.width, 1), Target::SidebarItem(index));
             }
-            for (rect, action) in &app.state.sidebar_action_rects {
-                regions.register(*rect, Target::SidebarAction(*action));
-            }
+        }
+    }
+    if normal {
+        for (rect, action) in &app.state.toolbar.rects {
+            regions.register(*rect, Target::Toolbar(*action));
         }
     }
     let outline = app.state.outline_area;

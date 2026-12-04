@@ -77,6 +77,9 @@ pub struct GeneralConfig {
     pub sidebar_collapsed: bool,
     #[serde(default = "default_outline_collapsed")]
     pub outline_collapsed: bool,
+    /// Directories recently used as the file tree root, most recent first (see [`GeneralConfig::remember_dir`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_dirs: Vec<String>,
     #[serde(default = "default_folders_first")]
     pub folders_first: bool,
     #[serde(default = "default_frontmatter_hidden")]
@@ -280,6 +283,22 @@ fn default_transparent_bg() -> bool {
 fn default_floating_cursor() -> bool {
     false
 }
+impl GeneralConfig {
+    /// Most directories kept in `recent_dirs`.
+    pub const MAX_RECENT_DIRS: usize = 10;
+
+    /// Move `dir` to the front of `recent_dirs` (dropping any earlier copy) and cap the list. Returns whether
+    /// the list changed.
+    pub fn remember_dir(&mut self, dir: &str) -> bool {
+        if dir.is_empty() || self.recent_dirs.first().map(String::as_str) == Some(dir) {
+            return false;
+        }
+        self.recent_dirs.retain(|existing| existing != dir);
+        self.recent_dirs.insert(0, dir.to_string());
+        self.recent_dirs.truncate(Self::MAX_RECENT_DIRS);
+        true
+    }
+}
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
@@ -301,6 +320,7 @@ impl Default for GeneralConfig {
             sidebar_width_percent: default_sidebar_width_percent(),
             outline_width_percent: default_outline_width_percent(),
             sidebar_collapsed: default_sidebar_collapsed(),
+            recent_dirs: Vec::new(),
             outline_collapsed: default_outline_collapsed(),
             folders_first: default_folders_first(),
             frontmatter_hidden: default_frontmatter_hidden(),

@@ -436,7 +436,8 @@ impl App {
                 let target = if index >= self.vault.sidebar_items.len() { ContextTarget::SidebarBlank { can_paste: self.can_paste_into(&self.state.config.notes_path()), can_design: self.state.config.general.developer_mode } } else { self.sidebar_context_target(index)? };
                 let area = self.state.sidebar_area;
                 let top = crate::ui::sidebar::sidebar_list_top(area);
-                let row = index.saturating_sub(self.vault.sidebar_scroll).min(area.height.saturating_sub(2) as usize) as u16;
+                let last_row = area.height.saturating_sub(self.state.config.style.vertical_inset() + 2) as usize;
+                let row = index.saturating_sub(self.vault.sidebar_scroll).min(last_row) as u16;
                 Some((target, (area.x.saturating_add(3), top + row)))
             }
             Focus::Outline => {

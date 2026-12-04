@@ -1046,8 +1046,8 @@ pub struct UiState {
     pub dialog_error: Option<String>,
     pub content_area: Rect,
     pub sidebar_area: Rect,
-    /// Where each sidebar create icon was drawn last frame (for clicks).
-    pub sidebar_action_rects: Vec<(Rect, crate::app::SidebarAction)>,
+    /// The file tree toolbar row and its directory drop-down.
+    pub toolbar: crate::app::FileTreeToolbarState,
     /// Last key press and when it arrived, to tell a held (auto-repeating) key from a fresh press.
     pub last_key_press: Option<(crossterm::event::KeyCode, std::time::Instant)>,
     /// The key being handled is an auto-repeat of a held key.

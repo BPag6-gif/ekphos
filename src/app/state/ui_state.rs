@@ -28,22 +28,17 @@ impl App {
         self.state.dialog = DialogState::EditorModeSelector;
     }
 
-    /// Sidebar rows reachable by keyboard: every item, then the `SidebarAction` rows.
+    /// Sidebar rows reachable by keyboard: every item (the create buttons live on the toolbar row).
     pub fn sidebar_row_count(&self) -> usize {
-        self.vault.sidebar_items.len() + self.sidebar_actions().len()
+        self.vault.sidebar_items.len()
     }
 
-    /// The action row at a sidebar row index, if it is one.
-    pub fn sidebar_action_at(&self, index: usize) -> Option<SidebarAction> {
-        index.checked_sub(self.vault.sidebar_items.len()).and_then(|offset| self.sidebar_actions().get(offset).copied())
-    }
-
-    /// The create icons currently on the action row (design files need developer mode).
+    /// The create buttons currently on the toolbar (design files need developer mode).
     pub fn sidebar_actions(&self) -> &'static [SidebarAction] {
         SidebarAction::visible(self.state.config.general.developer_mode)
     }
 
-    /// Open the create dialog for a sidebar action, targeting the folder of the current selection (vault root on action rows).
+    /// Open the create dialog for a sidebar action, targeting the folder of the current selection (vault root when nothing is selected).
     pub fn run_sidebar_action(&mut self, action: SidebarAction) {
         if self.state.zen_mode {
             return;
@@ -107,10 +102,6 @@ impl App {
     }
 
     pub fn handle_sidebar_enter(&mut self) {
-        if let Some(action) = self.sidebar_action_at(self.vault.selected_sidebar_index) {
-            self.run_sidebar_action(action);
-            return;
-        }
         let item_info = self.vault.sidebar_items.get(self.vault.selected_sidebar_index).map(|item| match &item.kind {
             SidebarItemKind::Folder(folder) => (true, folder.path.clone(), None),
             SidebarItemKind::Note { note_id } => (false, PathBuf::new(), self.note_index_for_id(*note_id)),
@@ -178,8 +169,16 @@ impl App {
         };
     }
 
+    /// Collapse the sidebar to its rail, or expand it again. The choice is mirrored into
+    /// `general.sidebar_collapsed` (persisted) and the toolbar state.
     pub fn toggle_sidebar_collapsed(&mut self) {
         self.state.sidebar_collapsed = !self.state.sidebar_collapsed;
+        self.state.toolbar.sidebar_collapsed = self.state.sidebar_collapsed;
+        self.state.config.general.sidebar_collapsed = self.state.sidebar_collapsed;
+        self.close_dir_dropdown();
+        if let Err(error) = self.state.config.save_to_dir(&self.dependencies.config_dir) {
+            self.show_error_toast(format!("Could not save the sidebar setting: {error}"));
+        }
     }
 
     pub fn toggle_outline_collapsed(&mut self) {

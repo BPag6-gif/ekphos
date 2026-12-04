@@ -24,6 +24,7 @@ mod status_bar;
 mod task_view;
 mod theme_picker;
 mod toast;
+pub mod toolbar;
 mod wiki_autocomplete;
 
 use ratatui::{
@@ -85,7 +86,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         .split(f.area());
     let main_constraints = main_layout_constraints(app.state.zen_mode, app.state.sidebar_collapsed, app.state.outline_collapsed, app.state.config.effective_sidebar_width_percent(), app.state.config.effective_outline_width_percent());
     let chunks = Layout::default().direction(Direction::Horizontal).constraints(main_constraints).split(vertical_chunks[0]);
-    let sidebar_render = render_sidebar(f, SidebarView { theme: &app.state.theme, config: &app.state.config, vault: &app.vault, search: &app.search, focus: app.state.focus, mode: app.editor.mode, minimized: app.is_sidebar_minimized() }, chunks[0]);
+    let sidebar_render = render_sidebar(f, SidebarView { theme: &app.state.theme, config: &app.state.config, vault: &app.vault, search: &app.search, focus: app.state.focus, mode: app.editor.mode, minimized: app.is_sidebar_minimized(), toolbar: &app.state.toolbar, toolbar_buttons: app.toolbar_buttons() }, chunks[0]);
     app.sync_design_view();
     let design_view = app.design_loaded();
     match app.editor.mode {
@@ -124,7 +125,8 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         app.document.outline_state = outline.state;
     }
     app.state.sidebar_area = sidebar_render.area;
-    app.state.sidebar_action_rects = sidebar_render.action_rects;
+    app.state.toolbar.rects = sidebar_render.toolbar_rects;
+    app.state.toolbar.sidebar_collapsed = app.state.sidebar_collapsed;
     app.vault.sidebar_scroll = sidebar_render.scroll;
     app.vault.sidebar_scroll_anchor = Some(app.vault.selected_sidebar_index);
     app.state.footer.button_rects = render_status_bar(f, app, vertical_chunks[1]);
@@ -197,6 +199,12 @@ fn render_frame(f: &mut Frame, app: &mut App) {
             app.search.search_picker_area = action.area;
             app.search.search_picker_results_area = action.results_area;
         }
+    }
+    if app.state.toolbar.dropdown_open && app.toolbar_active() {
+        toolbar::render_dir_dropdown(f, &app.state.theme, &mut app.state.toolbar);
+    } else {
+        app.state.toolbar.dropdown_area = ratatui::layout::Rect::default();
+        app.state.toolbar.dropdown_rows.clear();
     }
     if app.state.keybinding_warning.is_some() {
         render_keybinding_warning(f, app);
@@ -295,7 +303,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 1_750_676_257_067_551_887);
+        assert_eq!(fixture.hash(100, 30), 7_332_481_353_986_297_625);
     }
 
     #[test]
@@ -308,14 +316,14 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [3_242_509_773_644_711_412, 1_580_986_433_817_866_333, 1_750_676_257_067_551_887, 12_505_602_981_858_314_735]);
+        assert_eq!(actual, [3_242_509_773_644_711_412, 15_456_539_170_950_646_170, 7_332_481_353_986_297_625, 4_536_447_189_437_054_537]);
     }
 
     #[test]
     fn golden_edit_view_80x24() {
         let mut fixture = GoldenApp::new();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 13_778_227_908_602_892_601);
+        assert_eq!(fixture.hash(80, 24), 5_143_161_468_415_943_239);
     }
 
     #[test]
@@ -384,7 +392,12 @@ mod tests {
         let screen = (0..buffer.area.height).map(|y| row_text(&buffer, y)).collect::<Vec<_>>().join("\n");
         if std::env::var_os("EKPHOS_DUMP").is_some() {
             }
-        assert!(screen.contains(&format!("{}{}{}", crate::ui::icons::NEW_FOLDER, " ".repeat(crate::app::SidebarAction::GAP as usize), crate::ui::icons::NEW_FILE)), "{screen}");
+        let toolbar_row = screen.lines().nth(1).unwrap_or_default();
+        for glyph in [crate::ui::icons::CARET_DOWN, crate::ui::icons::NEW_FILE, crate::ui::icons::NEW_FOLDER, crate::ui::icons::SIDEBAR_COLLAPSE] {
+            assert!(toolbar_row.contains(glyph), "toolbar glyph {glyph:?} missing from {toolbar_row:?}\n{screen}");
+        }
+        assert!(toolbar_row.contains("vault"), "root name missing: {toolbar_row:?}");
+        assert!(!screen.contains(&format!("{}{}{}", crate::ui::icons::NEW_FOLDER, " ", crate::ui::icons::NEW_FILE)), "the old create row is gone:\n{screen}");
         assert!(screen.contains('━'), "content scrollbar handle missing:\n{screen}");
         for _ in 0..12 {
             fixture.app.document.content_wheel.push(true);
@@ -554,14 +567,14 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 12_992_306_443_904_253_939);
+        assert_eq!(fixture.hash(100, 30), 11_470_921_607_073_791_713);
     }
 
     #[test]
     fn golden_edit_view_flat_80x24() {
         let mut fixture = flat_fixture();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 4_552_092_421_207_397_962);
+        assert_eq!(fixture.hash(80, 24), 18_300_663_517_174_502_496);
     }
 
     #[test]
@@ -748,7 +761,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 8_754_802_316_428_525_249);
+        assert_eq!(fixture.hash(100, 36), 3_935_700_287_152_323_155);
     }
 
     #[test]
@@ -1244,7 +1257,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 10_937_142_100_916_447_870);
+        assert_eq!(fixture.hash(100, 30), 17_230_637_912_711_672_736);
     }
 
     #[test]
@@ -1252,7 +1265,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 6_426_278_027_186_605_741);
+        assert_eq!(fixture.hash(72, 22), 2_552_096_753_362_375_443);
     }
 
     #[test]

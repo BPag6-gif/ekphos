@@ -176,7 +176,9 @@ impl AppBuilder {
         Self { config, launch: AppLaunch::ExplicitPath { target_file }, dependencies }
     }
     fn build(self) -> App {
-        let config = self.config;
+        let mut config = self.config;
+        let current_dir = config.notes_dir.clone();
+        config.remember_dir(&current_dir);
         let dependencies = self.dependencies;
         let (keymap, keybinding_warning) = match Keymap::from_config(&config.keybindings) {
             Ok(keymap) => (keymap, None),
@@ -258,7 +260,7 @@ impl AppBuilder {
                 dialog_error: None,
                 content_area: Rect::default(),
                 sidebar_area: Rect::default(),
-                sidebar_action_rects: Vec::new(),
+                toolbar: FileTreeToolbarState { sidebar_collapsed, ..Default::default() },
                 last_key_press: None,
                 key_is_repeat: false,
                 outline_area: Rect::default(),
@@ -325,6 +327,8 @@ mod services;
 mod structured;
 mod tasks_state;
 pub use tasks_state::*;
+mod toolbar;
+pub use toolbar::*;
 mod ui_state;
 mod vault;
 fn get_image_cache_dir(cache_dir: &std::path::Path) -> PathBuf {

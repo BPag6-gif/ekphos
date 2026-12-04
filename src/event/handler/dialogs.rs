@@ -43,6 +43,9 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         handle_settings_menu_key(app, key);
         return Ok(false);
     }
+    if app.state.toolbar.dropdown_open && handle_dir_dropdown_key(app, key) {
+        return Ok(false);
+    }
     if is_context_menu_key(key) && context_menu_key_allowed(app) {
         app.state.keymap.reset_pending();
         open_context_menu_for_focus(app);

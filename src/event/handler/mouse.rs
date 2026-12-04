@@ -93,6 +93,9 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
         handle_task_view_mouse(app, mouse);
         return;
     }
+    if handle_toolbar_mouse(app, mouse) {
+        return;
+    }
     if handle_design_mouse(app, mouse) {
         return;
     }
@@ -146,11 +149,6 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                     app.state.focus = Focus::Content;
                 }
                 match app.state.regions.hit(mouse_x, mouse_y).cloned() {
-                    Some(Target::SidebarAction(action)) => {
-                        app.vault.selected_sidebar_index = app.vault.sidebar_items.len() + crate::app::SidebarAction::ALL.iter().position(|a| *a == action).unwrap_or(0);
-                        app.state.focus = Focus::Sidebar;
-                        app.run_sidebar_action(action);
-                    }
                     Some(Target::SidebarItem(index)) => {
                         app.vault.selected_sidebar_index = index;
                         app.state.focus = Focus::Sidebar;
@@ -803,7 +801,7 @@ mod tests {
         }
 
         fn beta_click(&self, kind: MouseEventKind) -> crossterm::event::MouseEvent {
-            crossterm::event::MouseEvent { kind, column: 1, row: self.beta_sidebar_index() as u16 + 1, modifiers: KeyModifiers::NONE }
+            crossterm::event::MouseEvent { kind, column: 1, row: self.beta_sidebar_index() as u16 + 2 /* the list starts under the toolbar row */, modifiers: KeyModifiers::NONE }
         }
     }
 
@@ -819,37 +817,6 @@ mod tests {
         assert_eq!(fixture.app.state.focus, Focus::Outline, "click on empty outline space focuses outline");
         handle_mouse_event(&mut fixture.app, click(5, 18));
         assert_eq!(fixture.app.state.focus, Focus::Sidebar, "click on empty sidebar space focuses sidebar");
-    }
-
-    #[test]
-    fn sidebar_action_rows_are_reachable_by_keyboard_and_mouse() {
-        let mut fixture = SidebarApp::new();
-        let items = fixture.app.vault.sidebar_items.len();
-        fixture.app.vault.selected_sidebar_index = items - 1;
-        fixture.app.next_sidebar_item();
-        assert_eq!(fixture.app.sidebar_action_at(fixture.app.vault.selected_sidebar_index), Some(crate::app::SidebarAction::NewFolder));
-        fixture.app.next_sidebar_item();
-        assert_eq!(fixture.app.sidebar_action_at(fixture.app.vault.selected_sidebar_index), Some(crate::app::SidebarAction::NewFile));
-        fixture.app.handle_sidebar_enter();
-        assert_eq!(fixture.app.state.dialog, DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown));
-        fixture.app.state.dialog = DialogState::None;
-        fixture.app.next_sidebar_item();
-        assert_eq!(fixture.app.vault.selected_sidebar_index, 0, "wraps to the top");
-        fixture.app.previous_sidebar_item();
-        assert_eq!(fixture.app.vault.selected_sidebar_index, items + 1, "wraps to the last action row");
-        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 20)).unwrap();
-        terminal.draw(|frame| crate::ui::render(frame, &mut fixture.app)).unwrap();
-        let rects = fixture.app.state.sidebar_action_rects.clone();
-        assert_eq!(rects.iter().map(|(_, action)| *action).collect::<Vec<_>>(), crate::app::SidebarAction::ALL.to_vec());
-        let (folder, file) = (rects[0].0, rects[1].0);
-        assert_eq!(folder.y, file.y, "both icons share one row");
-        assert_eq!(file.x, folder.right() + crate::app::SidebarAction::GAP, "icons sit side by side");
-        let click = |rect: Rect| crossterm::event::MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x, row: rect.y, modifiers: KeyModifiers::NONE };
-        handle_mouse_event(&mut fixture.app, click(file));
-        assert_eq!(fixture.app.state.dialog, DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown));
-        fixture.app.state.dialog = DialogState::None;
-        handle_mouse_event(&mut fixture.app, click(folder));
-        assert_eq!(fixture.app.state.dialog, DialogState::CreateFolder);
     }
 
     #[test]

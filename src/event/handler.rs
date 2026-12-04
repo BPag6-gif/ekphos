@@ -30,6 +30,7 @@ mod mouse;
 mod scroll_tests;
 mod search;
 mod standard;
+mod toolbar;
 mod vim_modes;
 mod vim_normal;
 
@@ -47,5 +48,6 @@ use helix::*;
 use mouse::*;
 use search::*;
 use standard::*;
+use toolbar::*;
 use vim_modes::*;
 use vim_normal::*;

@@ -201,18 +201,10 @@ fn scroll_canvas(app: &mut App, dx: i32, dy: i32) {
     *scroll = ((scroll.0 + dx).clamp(0, crate::design::MAX_COLS - 1), (scroll.1 + dy).clamp(0, crate::design::MAX_ROWS - 1));
 }
 
-/// Mouse for the design view, plus the developer-mode "New design" create icon. Runs before the normal and
+/// Mouse for the design view. Runs before the normal and
 /// edit-mode mouse handlers (dialogs, menus and pickers have already had the event).
 pub(super) fn handle_design_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> bool {
     let pointer = ratatui::layout::Position::new(mouse.column, mouse.row);
-    if mouse.kind == MouseEventKind::Down(MouseButton::Left) && app.editor.mode == Mode::Normal {
-        if let Some(action) = app.state.sidebar_action_rects.iter().find(|(rect, action)| *action == crate::app::SidebarAction::NewDesign && rect.contains(pointer)).map(|(_, action)| *action) {
-            app.vault.selected_sidebar_index = app.vault.sidebar_items.len() + app.sidebar_actions().iter().position(|candidate| *candidate == action).unwrap_or(0);
-            app.state.focus = Focus::Sidebar;
-            app.run_sidebar_action(action);
-            return true;
-        }
-    }
     if !app.design_loaded() {
         return false;
     }
@@ -503,12 +495,13 @@ mod tests {
     fn new_design_icon_needs_developer_mode_and_creates_an_open_design_file() {
         let mut fixture = DesignApp::new(false, BODY);
         fixture.render();
-        assert!(!fixture.app.state.sidebar_action_rects.iter().any(|(_, action)| *action == crate::app::SidebarAction::NewDesign));
+        assert!(fixture.app.state.toolbar.rect_of(crate::app::ToolbarAction::NewDesign).is_none());
         assert!(!fixture.app.create_design_file("Nope"));
         fixture.app.toggle_developer_mode();
         fixture.render();
-        let (rect, _) = *fixture.app.state.sidebar_action_rects.iter().find(|(_, action)| *action == crate::app::SidebarAction::NewDesign).expect("New design icon");
+        let rect = fixture.app.state.toolbar.rect_of(crate::app::ToolbarAction::NewDesign).expect("New design icon");
         fixture.mouse(MouseEventKind::Down(MouseButton::Left), rect.x, rect.y);
+        fixture.mouse(MouseEventKind::Up(MouseButton::Left), rect.x, rect.y);
         assert_eq!(fixture.app.state.dialog, DialogState::CreateDocument(crate::vault::VaultFileKind::Design));
         for c in "Arch".chars() {
             fixture.key(KeyCode::Char(c));

@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 use super::panel::{panel_surface, render_accent_bar, render_panel, PanelFrame, SurfaceKind};
-use crate::app::{CutItem, Focus, Mode, SearchState, SidebarAction, SidebarItemKind, VaultState};
+use crate::app::{CutItem, FileTreeToolbarState, Focus, Mode, SearchState, SidebarItemKind, ToolbarAction, VaultState};
 use crate::config::{Config, Theme};
 
 pub struct SidebarView<'a> {
@@ -19,22 +19,25 @@ pub struct SidebarView<'a> {
     pub focus: Focus,
     pub mode: Mode,
     pub minimized: bool,
+    pub toolbar: &'a FileTreeToolbarState,
+    /// The toolbar's buttons after the directory switcher (see `App::toolbar_buttons`).
+    pub toolbar_buttons: &'a [ToolbarAction],
 }
 
 /// What the sidebar drew: its list area (for mouse hit-testing) and the viewport top row it used.
 pub struct SidebarRender {
     pub area: Rect,
     pub scroll: usize,
-    /// Screen rect of each create icon on the action row (empty when it is scrolled out or collapsed).
-    pub action_rects: Vec<(Rect, SidebarAction)>,
+    /// Screen rect of each toolbar item drawn (just the expand button while collapsed).
+    pub toolbar_rects: Vec<(Rect, ToolbarAction)>,
 }
 
 pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> SidebarRender {
     let theme = view.theme;
     let sidebar_theme = &theme.sidebar;
     if view.minimized {
-        render_collapsed_sidebar(f, &view, area);
-        return SidebarRender { area: Rect::default(), scroll: view.vault.sidebar_scroll, action_rects: Vec::new() };
+        let toolbar_rects = render_collapsed_sidebar(f, &view, area);
+        return SidebarRender { area: Rect::default(), scroll: view.vault.sidebar_scroll, toolbar_rects };
     }
     let style = view.config.style;
     let (search_area, list_area) = if view.search.search_active {
@@ -120,7 +123,6 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
             let icon_style = icon_color.map_or(style, |color| style.fg(color));
             ListItem::new(Line::from(vec![Span::styled(indent, style), Span::styled(icon, icon_style), Span::styled(display_name.to_string(), style)]))
         })
-        .chain(std::iter::once(action_row(&view)))
         .collect();
     let focused = view.focus == Focus::Sidebar && view.mode == Mode::Normal;
     let title = if is_searching {
@@ -132,62 +134,40 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
         format!(" Notes ({}) [{}] ", note_count, view.vault.sort_mode.label())
     };
     let frame = PanelFrame { style, theme, title, focused, accent: theme.primary, surface: panel_surface(view.config, theme, SurfaceKind::Side) };
-    let inner = render_panel(f, &frame, list_area);
+    let panel_inner = render_panel(f, &frame, list_area);
+    // The toolbar is the top row of the panel's inner area; the list gets the rest.
+    let [toolbar_area, inner] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(panel_inner);
+    let toolbar_rects = super::toolbar::render_toolbar(f, theme, view.toolbar, view.toolbar_buttons, &view.config.notes_path(), toolbar_area);
     let sidebar = List::new(items).highlight_style(Style::default().bg(theme.selection).add_modifier(Modifier::BOLD)).highlight_symbol("");
-    let action_row_index = view.vault.sidebar_items.len();
-    let len = action_row_index + 1;
+    let len = view.vault.sidebar_items.len();
     let height = inner.height as usize;
-    // Both create buttons share the action row; the List highlights whole rows, so it only highlights items.
-    let visual = |index: usize| index.min(action_row_index);
-    let selected = Some(visual(view.vault.selected_sidebar_index));
-    let top = super::scroll::resolve_list_offset(view.vault.sidebar_scroll, view.vault.sidebar_scroll_anchor.map(visual), selected, len, height);
+    let selected = Some(view.vault.selected_sidebar_index);
+    let top = super::scroll::resolve_list_offset(view.vault.sidebar_scroll, view.vault.sidebar_scroll_anchor, selected, len, height);
     let mut list_state = ListState::default().with_offset(top);
-    list_state.select(super::scroll::visible_selection(selected.filter(|&row| row < action_row_index), top, height));
+    list_state.select(super::scroll::visible_selection(selected, top, height));
     f.render_stateful_widget(sidebar, inner, &mut list_state);
     super::scroll::render_vertical_scrollbar(f, theme, list_area, inner, len, top, height);
-    let mut action_rects = Vec::new();
-    if action_row_index >= top && action_row_index < top + height {
-        let y = inner.y + (action_row_index - top) as u16;
-        let mut x = inner.x;
-        for &action in SidebarAction::visible(view.config.general.developer_mode) {
-            let width = unicode_width::UnicodeWidthStr::width(action.label()) as u16;
-            if x + width <= inner.right() {
-                action_rects.push((Rect::new(x, y, width, 1), action));
-            }
-            x += width + SidebarAction::GAP;
-        }
-    }
-    SidebarRender { area: list_area, scroll: top, action_rects }
-}
-/// The single row holding every create icon side by side; the selected one is highlighted.
-fn action_row(view: &SidebarView<'_>) -> ListItem<'static> {
-    let theme = view.theme;
-    let mut spans = Vec::new();
-    for (offset, action) in SidebarAction::visible(view.config.general.developer_mode).iter().enumerate() {
-        if offset > 0 {
-            spans.push(Span::raw(" ".repeat(SidebarAction::GAP as usize)));
-        }
-        let mut style = Style::default().fg(theme.primary);
-        if view.vault.sidebar_items.len() + offset == view.vault.selected_sidebar_index {
-            style = style.bg(theme.selection).add_modifier(Modifier::BOLD);
-        }
-        spans.push(Span::styled(action.label(), style));
-    }
-    ListItem::new(Line::from(spans))
+    SidebarRender { area: list_area, scroll: top, toolbar_rects }
 }
 
-/// First screen row of the sidebar list (below the panel's title row; both panel styles have one).
-pub fn sidebar_list_top(list_area: Rect) -> u16 {
+/// Screen row of the toolbar: the panel's first inner row (below the title row; both panel styles have one).
+pub fn sidebar_toolbar_row(list_area: Rect) -> u16 {
     list_area.y.saturating_add(1)
 }
 
-fn render_collapsed_sidebar(f: &mut Frame, view: &SidebarView<'_>, area: Rect) {
+/// First screen row of the sidebar list: the row under the toolbar.
+pub fn sidebar_list_top(list_area: Rect) -> u16 {
+    sidebar_toolbar_row(list_area).saturating_add(1)
+}
+
+fn render_collapsed_sidebar(f: &mut Frame, view: &SidebarView<'_>, area: Rect) -> Vec<(Rect, ToolbarAction)> {
     let theme = view.theme;
     let style = view.config.style;
     let focused = view.focus == Focus::Sidebar && view.mode == Mode::Normal;
     let note_count = view.vault.sidebar_items.iter().filter(|item| matches!(item.kind, SidebarItemKind::Note { .. })).count();
     let mut lines: Vec<Line> = Vec::new();
-    let available_height = area.height.saturating_sub(style.vertical_inset()) as usize;
+    // The expand button takes the first inner row (the toolbar row's position); the count sits centred below it.
+    let available_height = area.height.saturating_sub(style.vertical_inset() + 1) as usize;
     let padding_top = available_height / 2;
     for _ in 0..padding_top {
         lines.push(Line::from(""));
@@ -196,5 +176,8 @@ fn render_collapsed_sidebar(f: &mut Frame, view: &SidebarView<'_>, area: Rect) {
     lines.push(Line::from(Span::styled(format!(" {}", note_count), Style::default().fg(theme.foreground))));
     let frame = PanelFrame { style, theme, title: String::new(), focused, accent: theme.primary, surface: panel_surface(view.config, theme, SurfaceKind::Side) };
     let inner = render_panel(f, &frame, area);
-    f.render_widget(Paragraph::new(lines), inner);
+    let toolbar_rects = super::toolbar::render_rail_button(f, theme, view.toolbar, inner);
+    let [_, rest] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+    f.render_widget(Paragraph::new(lines), rest);
+    toolbar_rects
 }

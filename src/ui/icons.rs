@@ -23,6 +23,13 @@ pub const NEW_FOLDER: &str = "\u{f0257}";
 pub const NEW_FILE: &str = "\u{f0224}";
 /// Material vector-polyline-plus: the developer-mode "New design" create row.
 pub const NEW_DESIGN: &str = "\u{f1227}";
+/// Octicons sidebar-collapse / sidebar-expand: the file tree toolbar's collapse button (and the expand button
+/// on the collapsed rail). Font Awesome caret-down: the directory switcher's drop-down marker.
+pub const SIDEBAR_COLLAPSE: &str = "\u{f514}";
+pub const SIDEBAR_EXPAND: &str = "\u{f515}";
+pub const CARET_DOWN: &str = "\u{f0d7}";
+/// Font Awesome check: marks the current root in the directory drop-down.
+pub const CHECK: &str = "\u{f00c}";
 /// Footer buttons: Font Awesome cog, Material palette, Font Awesome search.
 pub const SETTINGS: &str = "\u{f013}";
 pub const THEMES: &str = "\u{f03d8}";
@@ -35,7 +42,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_one_cell_wide() {
-        for icon in [CHEVRON_CLOSED, CHEVRON_OPEN, FOLDER, FOLDER_OPEN, NOTE, CANVAS, BASE, DESIGN, NEW_FOLDER, NEW_FILE, NEW_DESIGN, SETTINGS, THEMES, SEARCH] {
+        for icon in [CHEVRON_CLOSED, CHEVRON_OPEN, FOLDER, FOLDER_OPEN, NOTE, CANVAS, BASE, DESIGN, NEW_FOLDER, NEW_FILE, NEW_DESIGN, SIDEBAR_COLLAPSE, SIDEBAR_EXPAND, CARET_DOWN, CHECK, SETTINGS, THEMES, SEARCH] {
             assert_eq!(icon.width(), 1, "{icon:?}");
         }
     }

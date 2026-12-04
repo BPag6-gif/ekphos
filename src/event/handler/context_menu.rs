@@ -483,9 +483,9 @@ mod tests {
             let rect = fixture.rect_of(Target::SidebarItem(index));
             assert_eq!(regions.hit(rect.x + 2, rect.y), Some(&Target::SidebarItem(index)));
         }
-        for action in crate::app::SidebarAction::ALL {
-            let rect = fixture.rect_of(Target::SidebarAction(action));
-            assert_eq!(regions.hit(rect.x, rect.y), Some(&Target::SidebarAction(action)));
+        for action in [crate::app::ToolbarAction::DirectorySwitcher, crate::app::ToolbarAction::NewFile, crate::app::ToolbarAction::NewFolder, crate::app::ToolbarAction::ToggleSidebar] {
+            let rect = fixture.rect_of(Target::Toolbar(action));
+            assert_eq!(regions.hit(rect.x, rect.y), Some(&Target::Toolbar(action)));
         }
         for button in crate::app::FooterButton::ALL {
             let rect = fixture.rect_of(Target::FooterButton(button));
@@ -587,7 +587,7 @@ mod tests {
         let mut fixture = Fixture::new();
         let shape = |fixture: &Fixture, (x, y): (u16, u16)| crate::ui::regions::pointer_shape_at(&fixture.app, x, y);
         assert_eq!(shape(&fixture, fixture.sidebar_row("Beta.md")), PointerShape::Pointer);
-        let create = fixture.rect_of(Target::SidebarAction(crate::app::SidebarAction::NewFile));
+        let create = fixture.rect_of(Target::Toolbar(crate::app::ToolbarAction::NewFile));
         assert_eq!(shape(&fixture, (create.x, create.y)), PointerShape::Pointer);
         let footer = fixture.rect_of(Target::FooterButton(crate::app::FooterButton::Search));
         assert_eq!(shape(&fixture, (footer.x, footer.y)), PointerShape::Pointer);
@@ -921,7 +921,7 @@ mod tests {
         let (x, y) = fixture.find_text(outline, "Section");
         fixture.left_click(x, y);
         assert_eq!((fixture.app.document.content_cursor, fixture.app.state.focus), (line, Focus::Content));
-        let create = fixture.rect_of(Target::SidebarAction(crate::app::SidebarAction::NewFolder));
+        let create = fixture.rect_of(Target::Toolbar(crate::app::ToolbarAction::NewFolder));
         fixture.left_click(create.x, create.y);
         assert_eq!(fixture.app.state.dialog, DialogState::CreateFolder);
     }
