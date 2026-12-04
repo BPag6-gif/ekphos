@@ -1,4 +1,6 @@
 mod base_view;
+#[cfg(test)]
+mod big_heading_tests;
 mod canvas_view;
 mod content;
 mod context_menu;
@@ -59,6 +61,13 @@ pub use sidebar::{render_sidebar, SidebarRender, SidebarView};
 pub use status_bar::render_status_bar;
 
 pub fn render(f: &mut Frame, app: &mut App) {
+    render_frame(f, app);
+    if app.big_headings_active() {
+        content::retire_overdrawn_big_headings(f.buffer_mut());
+    }
+}
+
+fn render_frame(f: &mut Frame, app: &mut App) {
     if !app.state.config.transparent_bg {
         let bg = Block::default().style(Style::default().bg(app.state.theme.background));
         bg.render(f.area(), f.buffer_mut());

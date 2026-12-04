@@ -16,6 +16,7 @@ use crate::app::{normalize_image_destination, App, ContentItem, DialogState, Doc
 use crate::config::Theme;
 use crate::ui::panel::{panel_surface, render_panel, PanelFrame, SurfaceKind};
 
+mod big_heading;
 mod blocks;
 mod diagrams;
 mod images;
@@ -34,6 +35,7 @@ pub(crate) use diagrams::{cached_diagram_text, cached_source_listing, diagram_ba
 pub(crate) use images::diagram_text_mode;
 use images::*;
 use inline::*;
+pub(crate) use big_heading::retire_overdrawn as retire_overdrawn_big_headings;
 pub use layout::render_content;
 pub(crate) use links::detect_bare_url_len;
 pub use live::{live_editor_active, prepare_live_editor, render_live_editor, LiveEditorState};
@@ -51,11 +53,27 @@ struct RenderContext<'a> {
     is_cursor: bool,
     selected_link: usize,
     has_link: bool,
+    big: BigMode,
+}
+
+/// Whether a heading may be drawn as big text (Kitty text sizing) in this render call.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BigMode {
+    Off,
+    /// Allowed; `item_rows` is the full height the item was given in the layout, `skipped` rows of it are
+    /// scrolled off above `area`. Unless the whole item is on screen the heading stays normal size, drawn in
+    /// the rows that remain.
+    On { skipped: u16, item_rows: u16 },
 }
 
 impl<'a> RenderContext<'a> {
     fn new(theme: &'a Theme, area: Rect, is_cursor: bool, selected_link: usize, has_link: bool) -> Self {
-        Self { theme, area, is_cursor, selected_link, has_link }
+        Self { theme, area, is_cursor, selected_link, has_link, big: BigMode::Off }
+    }
+
+    fn with_big(mut self, mode: BigMode) -> Self {
+        self.big = mode;
+        self
     }
 }
 

@@ -33,7 +33,7 @@ pub(super) fn render_content_line<F>(
 where
     F: Fn(&str) -> bool,
 {
-    let RenderContext { theme, area, is_cursor, selected_link, has_link } = context;
+    let RenderContext { theme, mut area, is_cursor, selected_link, has_link, big } = context;
     let line = &normalize_whitespace(line);
     let cursor_indicator = if is_cursor { "▶ " } else { "  " };
     let available_width = (area.width as usize).saturating_sub(1); // 1 char right padding
@@ -45,6 +45,18 @@ where
         }
     };
     let content_theme = &theme.content;
+    if let (BigMode::On { skipped, item_rows }, None, true) = (big, callout, math_states.is_empty()) {
+        if let Some(plan) = big_heading::plan(line, area.width, item_rows).filter(|plan| plan.height() == item_rows) {
+            if skipped == 0 && area.height >= item_rows {
+                let prefix = big_heading_prefix(plan.level, cursor_indicator, fold_state, theme);
+                draw_big_heading(f, &plan, prefix, area, is_cursor, theme);
+                return Vec::new();
+            }
+            // Clipped by the viewport: a multicell glyph cannot be half drawn, so show it at normal size in
+            // the rows that are still visible.
+            area = Rect { y: area.y.saturating_add(skipped), height: area.height.saturating_sub(skipped), ..area };
+        }
+    }
     let styled_line = if let Some(kind) = callout {
         let selected = if is_cursor { Some(selected_link) } else { None };
         let body = crate::core::markdown::quote_body(line).unwrap_or(line);
@@ -115,6 +127,58 @@ where
         }
     }
     placements
+}
+
+/// Text style of a heading level (shared by the normal and the big renderer's look).
+fn heading_text_style(level: u8, theme: &Theme) -> Style {
+    let content = &theme.content;
+    match level {
+        1 => Style::default().fg(content.heading1).add_modifier(Modifier::BOLD),
+        2 => Style::default().fg(content.heading2).add_modifier(Modifier::BOLD),
+        3 => Style::default().fg(content.heading3).add_modifier(Modifier::BOLD),
+        4 | 5 => Style::default().fg(content.heading4).add_modifier(Modifier::BOLD),
+        _ => Style::default().fg(content.text).add_modifier(Modifier::ITALIC),
+    }
+}
+
+/// The normal-size markers in front of a big heading: cursor marker, then the fold marker (H1-H3) or `›` (H4).
+fn big_heading_prefix(level: u8, cursor_indicator: &'static str, fold_state: Option<bool>, theme: &Theme) -> Vec<Span<'static>> {
+    let content = &theme.content;
+    let mut spans = vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning))];
+    match level {
+        1..=3 => {
+            let color = match level {
+                1 => content.heading1,
+                2 => content.heading2,
+                _ => content.heading3,
+            };
+            spans.push(match fold_state {
+                Some(true) => Span::styled("▶ ", Style::default().fg(color)),
+                Some(false) => Span::styled("▼ ", Style::default().fg(color)),
+                None => Span::styled("  ", Style::default()),
+            });
+        }
+        4 => spans.push(Span::styled("› ", Style::default().fg(content.heading4))),
+        _ => {}
+    }
+    spans
+}
+
+/// Draw a planned big heading into `area` (which is at least `plan.height()` rows tall): the markers at normal
+/// size on the first row, each text line as a 2-row OSC 66 block.
+fn draw_big_heading(f: &mut Frame, plan: &big_heading::BigHeadingPlan, prefix: Vec<Span<'static>>, area: Rect, is_cursor: bool, theme: &Theme) {
+    let bg_style = if is_cursor { Style::default().bg(theme.selection) } else { Style::default() };
+    f.buffer_mut().set_style(Rect { x: area.x, y: area.y, width: area.width, height: plan.height().min(area.height) }, bg_style);
+    let text_style = heading_text_style(plan.level, theme).patch(bg_style);
+    let text_x = area.x.saturating_add(plan.prefix_cols);
+    for (index, text) in plan.lines.iter().enumerate() {
+        let y = area.y.saturating_add(index as u16 * big_heading::BIG_ROWS);
+        if index == 0 {
+            let marker_area = Rect { x: area.x, y, width: plan.prefix_cols.min(area.width), height: 1 };
+            f.render_widget(Paragraph::new(Line::from(prefix.clone())).style(bg_style), marker_area);
+        }
+        big_heading::draw_line(f.buffer_mut(), text_x, y, text, plan.tier, text_style);
+    }
 }
 
 pub(super) fn render_code_line(f: &mut Frame, theme: &Theme, line: &str, highlighted_spans: Option<Vec<Span<'static>>>, area: Rect, is_cursor: bool) {
@@ -262,7 +326,7 @@ where
     F: Fn(&str) -> bool,
 {
     let TaskItemRenderState { checked, indent, has_next_sibling } = task;
-    let RenderContext { theme, area, is_cursor, selected_link, has_link: has_links } = context;
+    let RenderContext { theme, area, is_cursor, selected_link, has_link: has_links, .. } = context;
     let cursor_indicator = if is_cursor { "▶ " } else { "  " };
     let checkbox_selected = is_cursor && has_links && selected_link == 0;
     let checkbox_color = if checkbox_selected {

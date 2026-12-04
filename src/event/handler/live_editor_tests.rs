@@ -193,3 +193,44 @@ fn live_wheel_scrolls_through_the_shared_row_viewport() {
     assert!(fixture.app.editor.cursor_screen_row().is_some(), "the viewport follows the cursor again");
     assert!(fixture.has("Paragraph 0") && !fixture.has("Paragraph 59"), "{:#?}", fixture.rows());
 }
+
+fn big_cells(fixture: &LiveApp) -> Vec<(u16, u16, String)> {
+    let buffer = fixture.terminal.backend().buffer();
+    let mut found = Vec::new();
+    for y in 0..buffer.area.height {
+        for x in 0..buffer.area.width {
+            if matches!(buffer[(x, y)].diff_option, ratatui::buffer::CellDiffOption::ForcedWidth(_)) {
+                found.push((x, y, buffer[(x, y)].symbol().to_string()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn rendered_heading_blocks_are_big_and_the_cursor_block_stays_raw_source() {
+    let mut fixture = LiveApp::new("## Heading two\n\nSome text\n", 20);
+    fixture.cursor_to(2, 0);
+    assert!(big_cells(&fixture).is_empty(), "support off: no escape at all");
+    assert_eq!(fixture.row_with("Some text"), Some(2));
+    fixture.app.state.big_text_supported = true;
+    fixture.cursor_to(2, 1);
+    let cells = big_cells(&fixture);
+    assert_eq!(cells.len(), 1, "{:?}", fixture.rows());
+    assert!(cells[0].2.contains("\x1b]66;s=2:n=7:d=8:w=7:v=2;Heading "), "{:?}", cells[0].2);
+    assert_eq!(fixture.row_with("Some text"), Some(3), "the big heading took two rows, the block height follows");
+    // Cursor into the heading: raw source at normal size, no multicell glyph.
+    fixture.cursor_to(0, 3);
+    assert!(big_cells(&fixture).is_empty());
+    assert!(fixture.has("## Heading two"), "{:#?}", fixture.rows());
+    assert_eq!(fixture.row_with("Some text"), Some(2));
+    // Back out: big again, and the editor's own row geometry agrees with what is drawn (a click on the second
+    // heading row lands in the heading block).
+    fixture.cursor_to(2, 0);
+    assert_eq!(big_cells(&fixture).len(), 1);
+    let area = fixture.app.editor.editor_area;
+    let heading_row = fixture.row_with("Some text").unwrap() as u16 - 1;
+    assert_eq!(heading_row, 2, "blank line is the row above the text");
+    fixture.click(area.x + 8, area.y + 2);
+    assert_eq!(fixture.app.editor.cursor().0, 0, "click on the heading's second row targets the heading line");
+}

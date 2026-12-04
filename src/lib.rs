@@ -22,6 +22,7 @@ pub mod search;
 pub mod syntax_service;
 pub mod tasks;
 pub mod text;
+pub mod text_sizing;
 pub mod ui;
 pub mod vault;
 pub mod vim;

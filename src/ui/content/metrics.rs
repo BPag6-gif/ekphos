@@ -15,6 +15,8 @@ pub(super) struct ItemMetrics<'a> {
     pub(super) document: &'a DocumentSnapshot,
     pub(super) tables: &'a [TableMetadata],
     pub(super) link_ranges: &'a [DocumentLinkRange],
+    /// Headings are drawn as 2-row big text (Kitty text sizing); see `big_heading`.
+    pub(super) big_headings: bool,
 }
 
 /// Per-item render state the height also depends on.
@@ -78,6 +80,11 @@ impl ItemMetrics<'_> {
         match item {
             ContentItem::TextLine { range, .. } => {
                 let line = normalize_whitespace(self.document.slice(*range));
+                if self.big_headings && inline_math.is_empty() && self.inline_image_count(index) == 0 {
+                    if let Some(plan) = big_heading::plan(&line, self.width, self.max_item_height) {
+                        return plan.height();
+                    }
+                }
                 let (prose_source, prefix_len) = unordered_list_parts(&line).map_or((line.as_str(), 4), |(indent, body)| (body, 4 + indent.len()));
                 if !inline_math.is_empty() {
                     let mut spans = vec![Span::raw("  ")];

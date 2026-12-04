@@ -229,6 +229,24 @@ mod tests {
     }
 
     #[test]
+    fn big_headings_is_the_third_settings_row_and_toggles_and_persists() {
+        let mut fixture = Fixture::new(100, 24);
+        assert_eq!(SETTINGS_ENTRIES.len(), 3);
+        assert!(fixture.app.state.config.general.big_headings, "on by default");
+        fixture.click_button(FooterButton::Settings);
+        let menu = fixture.app.state.footer.settings_menu.clone().unwrap();
+        let row = menu.row_rects[2];
+        assert!(fixture.row_text(row.y).contains("[x] Big headings"), "{}", fixture.row_text(row.y));
+        fixture.mouse(MouseEventKind::Down(MouseButton::Left), row.x + 3, row.y);
+        assert!(!fixture.app.state.config.general.big_headings);
+        assert!(fixture.row_text(row.y).contains("[ ] Big headings"));
+        assert!(fixture.saved_config().contains("big_headings = false"), "{}", fixture.saved_config());
+        fixture.mouse(MouseEventKind::Down(MouseButton::Left), row.x + 3, row.y);
+        assert!(fixture.app.state.config.general.big_headings);
+        assert!(fixture.saved_config().contains("big_headings = true"), "{}", fixture.saved_config());
+    }
+
+    #[test]
     fn keyboard_opens_navigates_toggles_and_closes_the_drop_up() {
         let mut fixture = Fixture::new(100, 24);
         fixture.key(KeyCode::F(4));

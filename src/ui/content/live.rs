@@ -127,6 +127,7 @@ struct ModelKey {
     width: u16,
     max_height: u16,
     image_heights: (u16, u16),
+    big_headings: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +138,7 @@ struct LayoutKey {
     width: u16,
     max_height: u16,
     image_heights: (u16, u16),
+    big_headings: bool,
     source_width: usize,
     wrap: bool,
     /// Rendered blocks start this many columns right of the text area so their text lines up with the
@@ -164,8 +166,8 @@ impl LiveEditorState {
         (self.raw_blocks.0..=self.raw_blocks.1).contains(&block)
     }
 
-    fn model_key(&self, block: usize, width: u16, max_height: u16, image_heights: (u16, u16)) -> ModelKey {
-        ModelKey { text: self.block_text[block], width, max_height, image_heights }
+    fn model_key(&self, block: usize, width: u16, max_height: u16, image_heights: (u16, u16), big_headings: bool) -> ModelKey {
+        ModelKey { text: self.block_text[block], width, max_height, image_heights, big_headings }
     }
 }
 
@@ -213,7 +215,7 @@ fn item_text_origin(document: &DocumentSnapshot, item: &ContentItem, theme: &The
     }
 }
 
-fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, block_lines: usize, width: u16, max_height: u16) -> BlockModel {
+fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, block_lines: usize, width: u16, max_height: u16, big_headings: bool) -> BlockModel {
     let document = DocumentSnapshot::new(Arc::from(text));
     let parsed = parse_markdown_block(&document, frontmatter_end, &|target| app.wiki_link_exists(target));
     let count = parsed.items.len();
@@ -238,7 +240,7 @@ fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, bloc
         }
     }
     let theme = app.state.theme.clone();
-    let metrics = ItemMetrics { theme: &theme, width, max_item_height: max_height.max(1), image_height: app.state.config.effective_image_height(), inline_image_height: app.state.config.effective_inline_image_height(), document: &document, tables: &parsed.tables, link_ranges: &parsed.link_ranges };
+    let metrics = ItemMetrics { theme: &theme, width, max_item_height: max_height.max(1), image_height: app.state.config.effective_image_height(), inline_image_height: app.state.config.effective_inline_image_height(), document: &document, tables: &parsed.tables, link_ranges: &parsed.link_ranges, big_headings };
     let text_heights: Vec<u16> = parsed.items.iter().enumerate().map(|(index, item)| metrics.text_height(index, item, &inline_math[index])).collect();
     let heights: Vec<u16> = parsed
         .items
@@ -295,6 +297,7 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
     let width = u16::try_from(layout.inner_width).unwrap_or(u16::MAX).saturating_sub(shift);
     let max_height = u16::try_from(layout.inner_height).unwrap_or(u16::MAX).max(1);
     let image_heights = (app.state.config.effective_image_height(), app.state.config.effective_inline_image_height());
+    let big_headings = app.big_headings_active();
     let revision = app.editor.revision();
     let line_count = app.editor.line_count();
     if state.segmented != Some((revision, line_count)) {
@@ -314,14 +317,14 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
         (Some(low), Some(high)) => (*low as usize, *high as usize),
         _ => (0, 0),
     };
-    let key = LayoutKey { revision, line_count, raw: raw_blocks, width, max_height, image_heights, source_width: layout.inner_width, wrap: app.editor.line_wrap_enabled(), shift };
+    let key = LayoutKey { revision, line_count, raw: raw_blocks, width, max_height, image_heights, big_headings, source_width: layout.inner_width, wrap: app.editor.line_wrap_enabled(), shift };
     if state.layout == Some(key) && app.editor.live_rows().is_some() {
         return false;
     }
     state.raw_blocks = raw_blocks;
     // Measure the rendered blocks that are not cached yet (the raw ones are never measured).
     let missing: Vec<(usize, String)> = (0..state.blocks.len())
-        .filter(|&index| !state.is_raw(index) && !state.models.contains_key(&state.model_key(index, width, max_height, image_heights)))
+        .filter(|&index| !state.is_raw(index) && !state.models.contains_key(&state.model_key(index, width, max_height, image_heights, big_headings)))
         .map(|index| {
             let block = state.blocks[index];
             let lines: Vec<&str> = (block.start..block.end).map(|row| app.editor.line(row).unwrap_or("")).collect();
@@ -331,11 +334,11 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
     for (index, text) in missing {
         let block = state.blocks[index];
         let frontmatter_end = block.frontmatter.then(|| block.end - block.start - 1);
-        let model = build_model(app, text, frontmatter_end, block.end - block.start, width, max_height);
-        state.models.insert(state.model_key(index, width, max_height, image_heights), Arc::new(model));
+        let model = build_model(app, text, frontmatter_end, block.end - block.start, width, max_height, big_headings);
+        state.models.insert(state.model_key(index, width, max_height, image_heights, big_headings), Arc::new(model));
     }
     if state.models.len() > state.blocks.len() * 2 + 256 {
-        let live: std::collections::HashSet<ModelKey> = (0..state.blocks.len()).map(|index| state.model_key(index, width, max_height, image_heights)).collect();
+        let live: std::collections::HashSet<ModelKey> = (0..state.blocks.len()).map(|index| state.model_key(index, width, max_height, image_heights, big_headings)).collect();
         state.models.retain(|key, _| live.contains(key));
     }
     let mut heights = vec![0u32; line_count];
@@ -347,7 +350,7 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
             }
             continue;
         }
-        let Some(model) = state.models.get(&state.model_key(index, width, max_height, image_heights)) else { continue };
+        let Some(model) = state.models.get(&state.model_key(index, width, max_height, image_heights, big_headings)) else { continue };
         heights[block.start] = model.height as u32;
         targets.push(LiveBlockTargets { start: block.start, rows: Arc::clone(&model.rows) });
     }
@@ -366,7 +369,7 @@ enum Piece {
 fn plan(app: &App, view_height: usize) -> Vec<Piece> {
     let mut pieces = Vec::new();
     let state = &app.editor.live;
-    let Some((width, max_height, image_heights)) = state.layout.map(|key| (key.width, key.max_height, key.image_heights)) else { return pieces };
+    let Some((width, max_height, image_heights, big_headings)) = state.layout.map(|key| (key.width, key.max_height, key.image_heights, key.big_headings)) else { return pieces };
     let rows = app.editor.rows();
     let viewport = app.editor.viewport();
     let line_count = rows.unit_count();
@@ -396,7 +399,7 @@ fn plan(app: &App, view_height: usize) -> Vec<Piece> {
         }
         let height = if line == block.start { rows.unit_height(line) as isize } else { 0 };
         if height > 0 {
-            if let Some(model) = state.models.get(&state.model_key(block_index, width, max_height, image_heights)) {
+            if let Some(model) = state.models.get(&state.model_key(block_index, width, max_height, image_heights, big_headings)) {
                 let top = y.max(0);
                 let shown = (y + height).min(view_height) - top;
                 if shown > 0 {
@@ -453,16 +456,16 @@ fn render_block(f: &mut Frame, app: &mut App, model: &BlockModel, start: usize, 
         if item_top >= window_end {
             break;
         }
-        let draw = |f: &mut Frame, app: &mut App, rect: Rect, viewport: Rect| draw_item(f, app, &theme, model, index, start, rect, viewport, highlights.get(&index).cloned());
+        let draw = |f: &mut Frame, app: &mut App, rect: Rect, viewport: Rect, skipped: u16| draw_item(f, app, &theme, model, index, start, (rect, viewport, skipped), highlights.get(&index).cloned());
         if item_top < clip {
             let skip = (clip - item_top) as u16;
             let shown = (offset.min(window_end) - clip) as u16;
-            render_clipped(f, app, Rect { x: area.x, y: area.y, width: area.width, height: shown }, height as u16, skip, draw);
+            render_clipped(f, app, Rect { x: area.x, y: area.y, width: area.width, height: shown }, height as u16, skip, |f, app, rect, viewport| draw(f, app, rect, viewport, skip));
         } else {
             let y = area.y + (item_top - clip) as u16;
             let shown = (offset.min(window_end) - item_top) as u16;
             let rect = Rect { x: area.x, y, width: area.width, height: shown };
-            draw(f, app, rect, area);
+            draw(f, app, rect, area, 0);
         }
     }
 }
@@ -533,7 +536,9 @@ fn block_highlights(app: &mut App, model: &BlockModel) -> HashMap<usize, Vec<Spa
 /// Draw one item of a rendered block with the note view's renderer for its kind (never as the selected
 /// item: in live mode the cursor is always in source text).
 #[allow(clippy::too_many_arguments)]
-fn draw_item(f: &mut Frame, app: &mut App, theme: &Theme, model: &BlockModel, index: usize, start: usize, rect: Rect, viewport: Rect, highlight: Option<Vec<Span<'static>>>) {
+fn draw_item(f: &mut Frame, app: &mut App, theme: &Theme, model: &BlockModel, index: usize, start: usize, placement: (Rect, Rect, u16), highlight: Option<Vec<Span<'static>>>) {
+    // Where the item goes, the viewport it is clipped to, and how many of its rows are scrolled off above.
+    let (rect, viewport, skipped) = placement;
     let document = &model.document;
     let items = &model.parsed.items;
     let key = LIVE_IMAGE_KEY_BASE.saturating_add(start.saturating_mul(1024)).saturating_add(index);
@@ -561,7 +566,8 @@ fn draw_item(f: &mut Frame, app: &mut App, theme: &Theme, model: &BlockModel, in
     match &items[index] {
         ContentItem::TextLine { range, callout, .. } => {
             let validator = |target: &str| app.wiki_link_exists(target);
-            let _ = render_content_line(f, document.slice(*range), context, Some(validator), None, &model.inline_math[index], *callout);
+            let big = if app.big_headings_active() && model.inline_math[index].is_empty() && model.parsed.link_ranges.get(index).is_none_or(|range| range.image_count == 0) { BigMode::On { skipped, item_rows: model.heights[index] } } else { BigMode::Off };
+            let _ = render_content_line(f, document.slice(*range), context.with_big(big), Some(validator), None, &model.inline_math[index], *callout);
             thumbnails(f, app, inline_images(model));
         }
         ContentItem::TaskItem { text, checked, indent, .. } => {

@@ -283,6 +283,7 @@ impl AppBuilder {
                 footer: FooterState::default(),
                 editor_mode_selected: EditingMode::Standard,
                 diagram_viewer: None,
+                big_text_supported: false,
             },
             dependencies,
         };

@@ -63,6 +63,9 @@ pub struct GeneralConfig {
     /// Draw Mermaid diagrams as box-drawing text even when the terminal can show images.
     #[serde(default = "default_text_diagrams")]
     pub text_diagrams: bool,
+    /// Draw headings in bigger text through the Kitty text sizing protocol (only where the terminal has it).
+    #[serde(default = "default_big_headings")]
+    pub big_headings: bool,
     #[serde(default = "default_sidebar_width_percent")]
     pub sidebar_width_percent: i64,
     #[serde(default = "default_outline_width_percent")]
@@ -238,6 +241,9 @@ fn default_inline_latex_height() -> u16 {
 fn default_text_diagrams() -> bool {
     true
 }
+fn default_big_headings() -> bool {
+    true
+}
 fn default_diagram_height() -> u16 {
     20
 }
@@ -287,6 +293,7 @@ impl Default for GeneralConfig {
             inline_latex_height: default_inline_latex_height(),
             diagram_height: default_diagram_height(),
             text_diagrams: default_text_diagrams(),
+            big_headings: default_big_headings(),
             sidebar_width_percent: default_sidebar_width_percent(),
             outline_width_percent: default_outline_width_percent(),
             sidebar_collapsed: default_sidebar_collapsed(),
@@ -1147,6 +1154,13 @@ fn lighten(color: Color, amount: u8) -> Color {
 mod tests {
     use super::*;
     use crate::keybindings::{AppCommand, Keymap};
+    #[test]
+    fn big_headings_default_on_and_older_configs_without_the_key_keep_it_on() {
+        let config: Config = toml::from_str("notes_dir = '/tmp/notes'").unwrap();
+        assert!(config.general.big_headings);
+        let off: Config = toml::from_str("big_headings = false").unwrap();
+        assert!(!off.general.big_headings);
+    }
     #[test]
     fn keybindings_default_when_missing_from_toml() {
         let config: Config = toml::from_str("notes_dir = '/tmp/notes'").unwrap();

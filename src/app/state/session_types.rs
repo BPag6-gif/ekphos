@@ -505,4 +505,6 @@ pub struct ContentRenderScratch {
     pub visible_indices: Vec<usize>,
     pub height_generation: u64,
     pub height_width: usize,
+    /// Whether the cached heights were measured with big headings on.
+    pub height_big: bool,
 }

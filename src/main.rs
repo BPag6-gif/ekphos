@@ -316,6 +316,8 @@ fn main() -> io::Result<()> {
     let mut app = App::new_with_path(initial_path);
     let mut writer = terminal_writer();
     execute!(writer, EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste, EnableFocusChange, SetCursorStyle::SteadyBlock)?;
+    // Kitty text sizing (big headings): probed on the alternate screen, before the event loop owns the input.
+    app.state.big_text_supported = ekphos::text_sizing::detect(&mut writer);
     let backend = CrosstermBackend::new(writer);
     let mut terminal = Terminal::new(backend)?;
     let result = run_app(&mut terminal, &mut app);

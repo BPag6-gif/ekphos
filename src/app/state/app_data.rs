@@ -1076,6 +1076,8 @@ pub struct UiState {
     pub footer: FooterState,
     pub editor_mode_selected: EditingMode,
     pub diagram_viewer: Option<Box<DiagramViewerState>>,
+    /// The terminal implements the Kitty text sizing protocol (probed once at startup; false in tests).
+    pub big_text_supported: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

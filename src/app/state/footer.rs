@@ -44,6 +44,7 @@ pub struct SettingsEntry {
 pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
     SettingsEntry { label: "Live editor", checked: |app| app.state.config.editor.live_editor, toggle: App::toggle_live_editor },
     SettingsEntry { label: "Text diagrams", checked: |app| app.state.config.general.text_diagrams, toggle: App::toggle_text_diagrams },
+    SettingsEntry { label: "Big headings", checked: |app| app.state.config.general.big_headings, toggle: App::toggle_big_headings },
 ];
 
 /// Open Settings drop-up. `area` and `row_rects` are written by the renderer for mouse hit-testing.
@@ -85,6 +86,19 @@ impl App {
         if let Err(error) = self.state.config.save_to_dir(&self.dependencies.config_dir) {
             self.show_error_toast(format!("Could not save the text diagrams setting: {error}"));
         }
+    }
+
+    /// Flip `general.big_headings` (headings as bigger text where the terminal supports it) and persist it.
+    pub fn toggle_big_headings(&mut self) {
+        self.state.config.general.big_headings = !self.state.config.general.big_headings;
+        if let Err(error) = self.state.config.save_to_dir(&self.dependencies.config_dir) {
+            self.show_error_toast(format!("Could not save the big headings setting: {error}"));
+        }
+    }
+
+    /// Whether headings are drawn as big text right now: the terminal supports it and the setting is on.
+    pub fn big_headings_active(&self) -> bool {
+        self.state.big_text_supported && self.state.config.general.big_headings
     }
 
     pub fn open_settings_menu(&mut self) {
