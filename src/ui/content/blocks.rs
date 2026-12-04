@@ -63,6 +63,9 @@ where
         Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), fold_indicator(fold_state, content_theme.heading2), Span::styled(line.trim_start_matches("## "), Style::default().fg(content_theme.heading2).add_modifier(Modifier::BOLD))])
     } else if line.starts_with("# ") {
         Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), fold_indicator(fold_state, content_theme.heading1), Span::styled(line.trim_start_matches("# ").to_uppercase(), Style::default().fg(content_theme.heading1).add_modifier(Modifier::BOLD))])
+    } else if let Some(divider) = crate::core::divider::parse_divider(line) {
+        let hr_width = available_width.saturating_sub(2);
+        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled(divider.kind.symbol().repeat(hr_width), Style::default().fg(divider.color.unwrap_or(theme.border)))])
     } else if let Some((indent, body)) = unordered_list_parts(line) {
         let selected = if is_cursor { Some(selected_link) } else { None };
         let mut spans = vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning))];
@@ -85,9 +88,6 @@ where
             spans.push(Span::styled(span.content, style));
         }
         Line::from(spans)
-    } else if line == "---" || line == "***" || line == "___" {
-        let hr_width = available_width.saturating_sub(2);
-        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled("─".repeat(hr_width), Style::default().fg(theme.border))])
     } else {
         let selected = if is_cursor { Some(selected_link) } else { None };
         let mut spans = vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning))];

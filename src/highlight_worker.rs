@@ -316,24 +316,7 @@ fn detect_header_fast(line: &str) -> Option<usize> {
 
 #[inline]
 fn is_horizontal_rule(line: &str) -> bool {
-    let trimmed = line.trim();
-    if trimmed.len() < 3 {
-        return false;
-    }
-    let bytes = trimmed.as_bytes();
-    let first = bytes[0];
-    if first != b'-' && first != b'*' && first != b'_' {
-        return false;
-    }
-    let mut count = 0;
-    for &b in bytes {
-        if b == first {
-            count += 1;
-        } else if b != b' ' {
-            return false;
-        }
-    }
-    count >= 3
+    crate::core::divider::parse_divider(line).is_some()
 }
 fn highlight_details_tags_fast(row: usize, line: &str, colors: &HighlightColors, highlights: &mut Vec<HighlightRange>) {
     let line_lower = line.to_ascii_lowercase();
