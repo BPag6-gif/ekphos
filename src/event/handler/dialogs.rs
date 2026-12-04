@@ -172,6 +172,10 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         handle_buffer_search_input(app, key);
         return Ok(false);
     }
+    if handle_design_key(app, key) {
+        app.state.keymap.reset_pending();
+        return Ok(false);
+    }
     match app.editor.mode {
         Mode::Normal => {
             if handle_normal_mode(app, key) {
@@ -247,19 +251,18 @@ pub(super) fn handle_onboarding_dialog(app: &mut App, key: crossterm::event::Key
     }
 }
 
-fn cycle_document_kind(kind: crate::vault::VaultFileKind, backwards: bool) -> crate::vault::VaultFileKind {
-    use crate::vault::VaultFileKind::{Base, Canvas, Markdown};
-    match (kind, backwards) {
-        (Markdown, false) | (Base, true) => Canvas,
-        (Canvas, false) | (Markdown, true) => Base,
-        (Base, false) | (Canvas, true) => Markdown,
-    }
+/// The next document type in the create dialog; design files join the cycle in developer mode.
+fn cycle_document_kind(kind: crate::vault::VaultFileKind, backwards: bool, developer_mode: bool) -> crate::vault::VaultFileKind {
+    let kinds = crate::vault::VaultFileKind::creatable(developer_mode);
+    let index = kinds.iter().position(|candidate| *candidate == kind).unwrap_or(0);
+    let step = if backwards { kinds.len() - 1 } else { 1 };
+    kinds[(index + step) % kinds.len()]
 }
 
 pub(super) fn handle_create_document_dialog(app: &mut App, key: crossterm::event::KeyEvent, kind: crate::vault::VaultFileKind) {
     if matches!(key.code, KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right) {
         let backwards = matches!(key.code, KeyCode::BackTab | KeyCode::Left) || (key.code == KeyCode::Tab && key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT));
-        app.state.dialog = DialogState::CreateDocument(cycle_document_kind(kind, backwards));
+        app.state.dialog = DialogState::CreateDocument(cycle_document_kind(kind, backwards, app.state.config.general.developer_mode));
         app.state.dialog_error = None;
         return;
     }
@@ -797,13 +800,17 @@ mod tests {
 
     #[test]
     fn document_kind_cycle_visits_every_creatable_type_in_both_directions() {
-        use crate::vault::VaultFileKind::{Base, Canvas, Markdown};
-        assert_eq!(cycle_document_kind(Markdown, false), Canvas);
-        assert_eq!(cycle_document_kind(Canvas, false), Base);
-        assert_eq!(cycle_document_kind(Base, false), Markdown);
-        assert_eq!(cycle_document_kind(Markdown, true), Base);
-        assert_eq!(cycle_document_kind(Base, true), Canvas);
-        assert_eq!(cycle_document_kind(Canvas, true), Markdown);
+        use crate::vault::VaultFileKind::{Base, Canvas, Design, Markdown};
+        assert_eq!(cycle_document_kind(Markdown, false, false), Canvas);
+        assert_eq!(cycle_document_kind(Canvas, false, false), Base);
+        assert_eq!(cycle_document_kind(Base, false, false), Markdown);
+        assert_eq!(cycle_document_kind(Markdown, true, false), Base);
+        assert_eq!(cycle_document_kind(Base, true, false), Canvas);
+        assert_eq!(cycle_document_kind(Canvas, true, false), Markdown);
+        // Developer mode adds design files to the cycle.
+        assert_eq!(cycle_document_kind(Base, false, true), Design);
+        assert_eq!(cycle_document_kind(Design, false, true), Markdown);
+        assert_eq!(cycle_document_kind(Markdown, true, true), Design);
     }
 
     #[test]

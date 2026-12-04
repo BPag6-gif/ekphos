@@ -95,6 +95,7 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
                     let (icon, icon_color) = match note.map(|note| note.kind) {
                         Some(crate::vault::VaultFileKind::Base) => (icons::BASE.to_string(), Some(theme.info)),
                         Some(crate::vault::VaultFileKind::Canvas) => (icons::CANVAS.to_string(), Some(theme.secondary)),
+                        Some(crate::vault::VaultFileKind::Design) => (icons::DESIGN.to_string(), Some(theme.warning)),
                         Some(crate::vault::VaultFileKind::Markdown) | None => (icons::NOTE.to_string(), Some(theme.primary)),
                     };
                     let icon = format!("{icon} ");
@@ -148,7 +149,7 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
     if action_row_index >= top && action_row_index < top + height {
         let y = inner.y + (action_row_index - top) as u16;
         let mut x = inner.x;
-        for action in SidebarAction::ALL {
+        for &action in SidebarAction::visible(view.config.general.developer_mode) {
             let width = unicode_width::UnicodeWidthStr::width(action.label()) as u16;
             if x + width <= inner.right() {
                 action_rects.push((Rect::new(x, y, width, 1), action));
@@ -162,7 +163,7 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
 fn action_row(view: &SidebarView<'_>) -> ListItem<'static> {
     let theme = view.theme;
     let mut spans = Vec::new();
-    for (offset, action) in SidebarAction::ALL.iter().enumerate() {
+    for (offset, action) in SidebarAction::visible(view.config.general.developer_mode).iter().enumerate() {
         if offset > 0 {
             spans.push(Span::raw(" ".repeat(SidebarAction::GAP as usize)));
         }

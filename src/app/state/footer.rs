@@ -45,6 +45,7 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
     SettingsEntry { label: "Live editor", checked: |app| app.state.config.editor.live_editor, toggle: App::toggle_live_editor },
     SettingsEntry { label: "Text diagrams", checked: |app| app.state.config.general.text_diagrams, toggle: App::toggle_text_diagrams },
     SettingsEntry { label: "Big headings", checked: |app| app.state.config.general.big_headings, toggle: App::toggle_big_headings },
+    SettingsEntry { label: "Developer mode", checked: |app| app.state.config.general.developer_mode, toggle: App::toggle_developer_mode },
 ];
 
 /// Open Settings drop-up. `area` and `row_rects` are written by the renderer for mouse hit-testing.

@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn big_headings_is_the_third_settings_row_and_toggles_and_persists() {
         let mut fixture = Fixture::new(100, 24);
-        assert_eq!(SETTINGS_ENTRIES.len(), 3);
+        assert_eq!(SETTINGS_ENTRIES.len(), 4, "live editor, text diagrams, big headings, developer mode");
         assert!(fixture.app.state.config.general.big_headings, "on by default");
         fixture.click_button(FooterButton::Settings);
         let menu = fixture.app.state.footer.settings_menu.clone().unwrap();

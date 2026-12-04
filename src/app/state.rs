@@ -307,6 +307,8 @@ impl AppBuilder {
 mod attachments;
 mod context_menu;
 pub use context_menu::*;
+mod design_state;
+pub use design_state::*;
 mod diagrams;
 mod document;
 pub(crate) use document::{parse_markdown_block, ParsedBlock};

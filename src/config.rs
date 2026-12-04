@@ -66,6 +66,9 @@ pub struct GeneralConfig {
     /// Draw headings in bigger text through the Kitty text sizing protocol (only where the terminal has it).
     #[serde(default = "default_big_headings")]
     pub big_headings: bool,
+    /// Developer mode: design files (`Name.design.md`) open in the ASCII diagram editor and can be created.
+    #[serde(default)]
+    pub developer_mode: bool,
     #[serde(default = "default_sidebar_width_percent")]
     pub sidebar_width_percent: i64,
     #[serde(default = "default_outline_width_percent")]
@@ -294,6 +297,7 @@ impl Default for GeneralConfig {
             diagram_height: default_diagram_height(),
             text_diagrams: default_text_diagrams(),
             big_headings: default_big_headings(),
+            developer_mode: false,
             sidebar_width_percent: default_sidebar_width_percent(),
             outline_width_percent: default_outline_width_percent(),
             sidebar_collapsed: default_sidebar_collapsed(),

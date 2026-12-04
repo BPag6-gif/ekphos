@@ -240,7 +240,7 @@ fn handle_structured_document_key(app: &mut App, key: crossterm::event::KeyEvent
                 _ => return false,
             }
         }
-        Some(crate::vault::VaultFileKind::Markdown) | None => return false,
+        Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design) | None => return false,
     }
     true
 }

@@ -17,9 +17,9 @@ pub enum ContextTarget {
     /// A note, base or canvas row in the sidebar.
     SidebarNote { index: usize, kind: crate::vault::VaultFileKind },
     /// A folder row in the sidebar. `can_paste`: the cut item can move into it.
-    SidebarFolder { index: usize, is_root: bool, can_paste: bool },
+    SidebarFolder { index: usize, is_root: bool, can_paste: bool, can_design: bool },
     /// Empty sidebar space: acts on the vault root.
-    SidebarBlank { can_paste: bool },
+    SidebarBlank { can_paste: bool, can_design: bool },
     ContentLink { item: usize, url: String },
     ContentWiki { item: usize, target: String, heading: Option<String>, is_valid: bool },
     ContentImage { item: usize, path: String },
@@ -49,6 +49,8 @@ pub enum ContextAction {
     Delete,
     NewNote,
     NewFolder,
+    /// Developer mode only: a new design file.
+    NewDesign,
     OpenLink,
     CopyLink,
     CreateNote,
@@ -98,8 +100,11 @@ pub fn context_items(target: &ContextTarget) -> Vec<ContextItem> {
             items.extend([item(A::Rename, "Rename"), item(A::Duplicate, "Duplicate"), item(A::Cut, "Move (cut)"), item(A::CopyPath, "Copy path"), item(A::Reveal, REVEAL_LABEL), item(A::Properties, "Properties"), item(A::Delete, "Delete")]);
             items
         }
-        ContextTarget::SidebarFolder { is_root, can_paste, .. } => {
+        ContextTarget::SidebarFolder { is_root, can_paste, can_design, .. } => {
             let mut items = vec![item(A::NewNote, "New note here"), item(A::NewFolder, "New folder here")];
+            if *can_design {
+                items.push(item(A::NewDesign, "New design here"));
+            }
             if !is_root {
                 items.extend([item(A::Rename, "Rename"), item(A::Cut, "Move (cut)")]);
             }
@@ -112,8 +117,11 @@ pub fn context_items(target: &ContextTarget) -> Vec<ContextItem> {
             }
             items
         }
-        ContextTarget::SidebarBlank { can_paste } => {
+        ContextTarget::SidebarBlank { can_paste, can_design } => {
             let mut items = vec![item(A::NewNote, "New note"), item(A::NewFolder, "New folder")];
+            if *can_design {
+                items.push(item(A::NewDesign, "New design"));
+            }
             if *can_paste {
                 items.push(item(A::Paste, "Paste"));
             }
@@ -360,7 +368,7 @@ impl App {
         let item = self.vault.sidebar_items.get(index)?;
         Some(match &item.kind {
             SidebarItemKind::Note { note_id } => ContextTarget::SidebarNote { index, kind: self.vault.notes.iter().find(|note| note.id == *note_id)?.kind },
-            SidebarItemKind::Folder(folder) => ContextTarget::SidebarFolder { index, is_root: folder.path == self.state.config.notes_path(), can_paste: self.can_paste_into(&folder.path) },
+            SidebarItemKind::Folder(folder) => ContextTarget::SidebarFolder { index, is_root: folder.path == self.state.config.notes_path(), can_paste: self.can_paste_into(&folder.path), can_design: self.state.config.general.developer_mode },
         })
     }
 
@@ -373,7 +381,7 @@ impl App {
     pub fn context_target_at(&self, column: u16, row: u16) -> Option<ContextTarget> {
         match self.state.regions.hit(column, row)? {
             Target::SidebarItem(index) => self.sidebar_context_target(*index),
-            Target::SidebarBlank if self.editor.mode == Mode::Normal => Some(ContextTarget::SidebarBlank { can_paste: self.can_paste_into(&self.state.config.notes_path()) }),
+            Target::SidebarBlank if self.editor.mode == Mode::Normal => Some(ContextTarget::SidebarBlank { can_paste: self.can_paste_into(&self.state.config.notes_path()), can_design: self.state.config.general.developer_mode }),
             Target::OutlineItem(index) => self.outline_context_target(*index),
             Target::ContentItem(_) | Target::InlineImage { .. } => crate::ui::regions::content_hit_at(self, column, row).map(|hit| self.content_context_target(hit)),
             Target::Editor => {
@@ -425,7 +433,7 @@ impl App {
         match self.state.focus {
             Focus::Sidebar => {
                 let index = self.vault.selected_sidebar_index;
-                let target = if index >= self.vault.sidebar_items.len() { ContextTarget::SidebarBlank { can_paste: self.can_paste_into(&self.state.config.notes_path()) } } else { self.sidebar_context_target(index)? };
+                let target = if index >= self.vault.sidebar_items.len() { ContextTarget::SidebarBlank { can_paste: self.can_paste_into(&self.state.config.notes_path()), can_design: self.state.config.general.developer_mode } } else { self.sidebar_context_target(index)? };
                 let area = self.state.sidebar_area;
                 let top = crate::ui::sidebar::sidebar_list_top(area);
                 let row = index.saturating_sub(self.vault.sidebar_scroll).min(area.height.saturating_sub(2) as usize) as u16;
@@ -540,6 +548,8 @@ impl App {
         self.state.dialog = match action {
             SidebarAction::NewFolder => DialogState::CreateFolder,
             SidebarAction::NewFile => DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown),
+            SidebarAction::NewDesign if self.state.config.general.developer_mode => DialogState::CreateDocument(crate::vault::VaultFileKind::Design),
+            SidebarAction::NewDesign => return,
         };
     }
 
@@ -597,18 +607,20 @@ mod tests {
     #[test]
     fn a_folder_row_offers_creation_and_only_pastes_with_a_cut_item() {
         use ContextAction as A;
-        let folder = |can_paste| ContextTarget::SidebarFolder { index: 1, is_root: false, can_paste };
+        let folder = |can_paste| ContextTarget::SidebarFolder { index: 1, is_root: false, can_paste, can_design: false };
         assert_eq!(actions(&folder(false)), [A::NewNote, A::NewFolder, A::Rename, A::Cut, A::CopyPath, A::Reveal, A::Properties, A::Delete]);
         assert_eq!(actions(&folder(true)), [A::NewNote, A::NewFolder, A::Rename, A::Cut, A::Paste, A::CopyPath, A::Reveal, A::Properties, A::Delete]);
-        let root = ContextTarget::SidebarFolder { index: 0, is_root: true, can_paste: false };
+        let root = ContextTarget::SidebarFolder { index: 0, is_root: true, can_paste: false, can_design: false };
         assert_eq!(actions(&root), [A::NewNote, A::NewFolder, A::CopyPath, A::Reveal, A::Properties], "the vault root cannot be renamed, moved or deleted");
     }
 
     #[test]
     fn empty_sidebar_space_offers_creation_and_paste_if_any() {
         use ContextAction as A;
-        assert_eq!(actions(&ContextTarget::SidebarBlank { can_paste: false }), [A::NewNote, A::NewFolder]);
-        assert_eq!(actions(&ContextTarget::SidebarBlank { can_paste: true }), [A::NewNote, A::NewFolder, A::Paste]);
+        assert_eq!(actions(&ContextTarget::SidebarBlank { can_paste: false, can_design: false }), [A::NewNote, A::NewFolder]);
+        assert_eq!(actions(&ContextTarget::SidebarBlank { can_paste: false, can_design: true }), [A::NewNote, A::NewFolder, A::NewDesign], "developer mode adds New design");
+        assert_eq!(actions(&ContextTarget::SidebarFolder { index: 1, is_root: false, can_paste: false, can_design: true })[..3], [A::NewNote, A::NewFolder, A::NewDesign]);
+        assert_eq!(actions(&ContextTarget::SidebarBlank { can_paste: true, can_design: false }), [A::NewNote, A::NewFolder, A::Paste]);
     }
 
     #[test]

@@ -65,6 +65,7 @@ impl App {
     }
 
     pub fn load_notes_from_dir(&mut self) {
+        self.flush_design(); // write a pending design autosave before the files move
         let notes_path = self.state.config.notes_path();
         if !notes_path.exists() {
             let _ = fs::create_dir_all(&notes_path);
@@ -460,6 +461,7 @@ impl App {
         let name = name.trim();
         let suffix = format!(".{}", kind.extension());
         let name = name.strip_suffix(&suffix).unwrap_or(name).trim();
+        let name = if kind == crate::vault::VaultFileKind::Design { name.strip_suffix(".design").unwrap_or(name).trim() } else { name };
         if name.is_empty() {
             self.state.dialog_error = Some("Document name cannot be empty".to_string());
             return false;
@@ -486,6 +488,7 @@ impl App {
             },
             crate::vault::VaultFileKind::Canvas => "{\n  \"nodes\": [],\n  \"edges\": []\n}\n".to_string(),
             crate::vault::VaultFileKind::Base => "views:\n  - type: table\n    name: Table\n".to_string(),
+            crate::vault::VaultFileKind::Design => crate::design::format::new_file_contents(),
         };
         if let Err(error) = crate::vault::save_note(&file_path, &content) {
             self.state.dialog_error = Some(format!("Unable to create {}: {error}", kind.display_name().to_ascii_lowercase()));
@@ -587,6 +590,7 @@ impl App {
     }
 
     pub fn delete_current_note(&mut self) -> bool {
+        self.flush_design(); // write a pending design autosave before the files move
         let path = self.vault.sidebar_items.get(self.vault.selected_sidebar_index).and_then(|item| match item.kind {
             SidebarItemKind::Note { note_id } => self.vault.notes.iter().find(|note| note.id == note_id).and_then(|note| note.file_path.clone()),
             SidebarItemKind::Folder(_) => None,
@@ -613,6 +617,7 @@ impl App {
     }
 
     pub fn delete_current_folder(&mut self) -> bool {
+        self.flush_design(); // write a pending design autosave before the files move
         let Some(path) = self.get_selected_folder_path() else {
             return false;
         };
@@ -636,6 +641,7 @@ impl App {
     }
 
     pub fn rename_note(&mut self, new_name: &str) -> bool {
+        self.flush_design(); // write a pending design autosave before the files move
         let new_name = new_name.trim();
         if new_name.is_empty() {
             self.state.dialog_error = Some("Note name cannot be empty".to_string());
@@ -706,6 +712,7 @@ impl App {
     }
 
     pub fn rename_folder(&mut self, new_name: &str) -> bool {
+        self.flush_design(); // write a pending design autosave before the files move
         let new_name = new_name.trim();
         if new_name.is_empty() {
             self.state.dialog_error = Some("Folder name cannot be empty".to_string());
@@ -820,6 +827,7 @@ impl App {
     }
     /// Move the cut item into `dest_folder`.
     pub fn paste_cut_item_into(&mut self, dest_folder: PathBuf) -> Result<(), String> {
+        self.flush_design(); // write a pending design autosave before the files move
         let cut_item = match self.vault.cut_buffer.clone() {
             Some(item) => item,
             None => return Err("Nothing to paste".to_string()),

@@ -125,7 +125,7 @@ impl App {
         let reset_canvas_selection = self.structured.parse_key.is_none_or(|key| key.0 != note_id);
         let source = self.current_body().unwrap_or_default().to_string();
         match kind {
-            crate::vault::VaultFileKind::Markdown => {}
+            crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design => {}
             crate::vault::VaultFileKind::Base => self.refresh_base(&source),
             crate::vault::VaultFileKind::Canvas => self.refresh_canvas(&source, reset_canvas_selection),
         }

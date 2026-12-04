@@ -16,6 +16,8 @@ pub enum PointerShape {
     Pointer,
     /// The I-beam: over text.
     Text,
+    /// The crosshair: over a drawing surface (design canvas).
+    Crosshair,
 }
 
 impl PointerShape {
@@ -25,6 +27,7 @@ impl PointerShape {
             Self::Default => "default",
             Self::Pointer => "pointer",
             Self::Text => "text",
+            Self::Crosshair => "crosshair",
         }
     }
 }

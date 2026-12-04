@@ -13,7 +13,39 @@ impl App {
         best_idx
     }
 
+    /// Replace the editor session with a fresh buffer of `lines`, configured from the config and theme
+    /// (wrap, tabs, padding, line numbers, link and Markdown colours) with Vim/Helix state reset.
+    pub(crate) fn install_editor(&mut self, lines: Vec<String>) {
+        self.editor.replace(Editor::new_with_clipboard(lines, Arc::clone(&self.dependencies.clipboard)));
+        self.editor.set_line_wrap(self.state.config.editor.line_wrap);
+        self.editor.set_tab_width(self.state.config.editor.tab_width);
+        self.editor.set_padding(self.state.config.editor.left_padding, self.state.config.editor.right_padding);
+        self.editor.set_line_number_mode(self.state.config.editor.line_numbers);
+        self.editor.set_scrolloff(self.state.config.editor.scrolloff as usize);
+        self.editor.vim.mode = VimMode::Normal;
+        self.editor.vim.reset_pending();
+        self.editor.vim.command_buffer.clear();
+        self.editor.helix.reset_transient();
+        self.editor.helix.jump_list.clear();
+        self.editor.helix.jump_index = 0;
+        self.editor.set_wiki_link_styles(ratatui::style::Style::default().fg(self.state.theme.info), ratatui::style::Style::default().fg(self.state.theme.error));
+        self.editor.set_markdown_colors(crate::editor::MarkdownColors {
+            headings: [self.state.theme.editor.heading1, self.state.theme.editor.heading2, self.state.theme.editor.heading3, self.state.theme.editor.heading4, self.state.theme.editor.heading5, self.state.theme.editor.heading6],
+            code: self.state.theme.editor.code,
+            link: self.state.theme.editor.link,
+            blockquote: self.state.theme.editor.blockquote,
+            list_marker: self.state.theme.editor.list_marker,
+            bold: Some(self.state.theme.editor.bold),
+            italic: Some(self.state.theme.editor.italic),
+        });
+        self.editor.set_frontmatter_color(self.state.theme.content.frontmatter);
+    }
+
     pub fn enter_edit_mode(&mut self) {
+        if self.design_view_active() {
+            self.design_enter_documentation_edit();
+            return;
+        }
         if let Some(ref worker) = self.workers.highlight {
             worker.cancel();
         }
@@ -40,29 +72,7 @@ impl App {
             self.state.inline_image_rects.clear();
             self.evict_document_services();
             drop(document);
-            self.editor.replace(Editor::new_with_clipboard(lines, Arc::clone(&self.dependencies.clipboard)));
-            self.editor.set_line_wrap(self.state.config.editor.line_wrap);
-            self.editor.set_tab_width(self.state.config.editor.tab_width);
-            self.editor.set_padding(self.state.config.editor.left_padding, self.state.config.editor.right_padding);
-            self.editor.set_line_number_mode(self.state.config.editor.line_numbers);
-            self.editor.set_scrolloff(self.state.config.editor.scrolloff as usize);
-            self.editor.vim.mode = VimMode::Normal;
-            self.editor.vim.reset_pending();
-            self.editor.vim.command_buffer.clear();
-            self.editor.helix.reset_transient();
-            self.editor.helix.jump_list.clear();
-            self.editor.helix.jump_index = 0;
-            self.editor.set_wiki_link_styles(ratatui::style::Style::default().fg(self.state.theme.info), ratatui::style::Style::default().fg(self.state.theme.error));
-            self.editor.set_markdown_colors(crate::editor::MarkdownColors {
-                headings: [self.state.theme.editor.heading1, self.state.theme.editor.heading2, self.state.theme.editor.heading3, self.state.theme.editor.heading4, self.state.theme.editor.heading5, self.state.theme.editor.heading6],
-                code: self.state.theme.editor.code,
-                link: self.state.theme.editor.link,
-                blockquote: self.state.theme.editor.blockquote,
-                list_marker: self.state.theme.editor.list_marker,
-                bold: Some(self.state.theme.editor.bold),
-                italic: Some(self.state.theme.editor.italic),
-            });
-            self.editor.set_frontmatter_color(self.state.theme.content.frontmatter);
+            self.install_editor(lines);
             self.editor.set_cursor(target_row, 0);
             if self.state.config.editor.mode == EditingMode::Helix {
                 self.editor.helix_begin();
@@ -169,6 +179,14 @@ impl App {
     }
 
     pub fn update_editor_block(&mut self) {
+        self.update_editor_block_for_mode();
+        if self.design_view_active() {
+            let block = self.documentation_block();
+            self.editor.set_block(block);
+        }
+    }
+
+    fn update_editor_block_for_mode(&mut self) {
         // Editing keeps the preview's look: same plain-text colour and the same panel background.
         let mut text_style = Style::default().fg(self.state.theme.content.text);
         if let Some(bg) = panel_surface(&self.state.config, &self.state.theme, SurfaceKind::Content) {
@@ -262,6 +280,13 @@ impl App {
     }
 
     pub fn save_edit_in_place(&mut self) -> bool {
+        if self.design_view_active() {
+            if !self.persist_design() {
+                return false;
+            }
+            self.show_toast("Saved", ToastKind::Success);
+            return true;
+        }
         let content = self.editor.text();
         if !self.persist_active_body(content) {
             return false;
@@ -274,6 +299,9 @@ impl App {
     }
 
     pub fn save_edit(&mut self) -> bool {
+        if self.design_view_active() {
+            return self.design_leave_documentation_edit(true);
+        }
         let (cursor_row, _) = self.editor.cursor();
         let editor_scroll = self.editor.scroll_offset();
         let cursor_offset_from_top = cursor_row.saturating_sub(editor_scroll);
@@ -307,6 +335,11 @@ impl App {
     }
 
     pub fn cancel_edit(&mut self) {
+        if self.design_view_active() {
+            // The documentation is live (autosaved): leaving it keeps what was typed.
+            self.design_leave_documentation_edit(true);
+            return;
+        }
         self.editor.helix_end();
         self.editor.helix.reset_transient();
         self.end_buffer_search();
@@ -335,6 +368,9 @@ impl App {
     }
 
     pub fn has_unsaved_changes(&self) -> bool {
+        if self.design_view_active() {
+            return false; // the documentation is live: leaving it saves it
+        }
         if let Some(body) = self.current_note().and_then(|note| note.file_path.as_ref()).and_then(|path| std::fs::read_to_string(path).ok()) {
             let mut note_lines = body.lines();
             (0..self.editor.line_count()).any(|row| self.editor.line(row) != note_lines.next()) || note_lines.next().is_some()

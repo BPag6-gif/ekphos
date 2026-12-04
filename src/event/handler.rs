@@ -15,6 +15,7 @@ use crate::vim::{FindState, PendingFind, PendingMacro, PendingMark, TextObject, 
 
 mod commands;
 mod context_menu;
+mod design;
 mod diagram;
 mod dialogs;
 mod edit;
@@ -34,6 +35,7 @@ mod vim_normal;
 
 use commands::*;
 use context_menu::*;
+use design::*;
 use diagram::*;
 use dialogs::*;
 use edit::*;

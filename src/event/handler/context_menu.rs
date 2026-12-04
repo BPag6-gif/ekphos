@@ -210,12 +210,17 @@ pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: C
                 app.open_properties(&path);
             }
         }
-        A::NewNote | A::NewFolder => {
+        A::NewNote | A::NewFolder | A::NewDesign => {
             let folder = match &target {
                 ContextTarget::SidebarFolder { index, .. } => app.sidebar_row_path(*index).map(|(path, _)| path),
                 _ => None,
             };
-            app.open_create_dialog_in(if action == A::NewNote { crate::app::SidebarAction::NewFile } else { crate::app::SidebarAction::NewFolder }, folder);
+            let create = match action {
+                A::NewNote => crate::app::SidebarAction::NewFile,
+                A::NewFolder => crate::app::SidebarAction::NewFolder,
+                _ => crate::app::SidebarAction::NewDesign,
+            };
+            app.open_create_dialog_in(create, folder);
         }
         A::OpenLink => match target {
             ContextTarget::ContentLink { url, .. } | ContextTarget::Editor { link: Some(url), .. } => app.open_link(&url),
@@ -664,7 +669,7 @@ mod tests {
         let (column, row) = fixture.sidebar_row("Beta.md");
         fixture.right_click(column, row);
         fixture.app.close_context_menu();
-        assert!(fixture.app.open_context_menu((109, 31), crate::app::ContextTarget::SidebarBlank { can_paste: true }));
+        assert!(fixture.app.open_context_menu((109, 31), crate::app::ContextTarget::SidebarBlank { can_paste: true, can_design: false }));
         fixture.draw();
         let area = fixture.app.state.context_menu.as_ref().unwrap().area;
         assert!(area.right() <= 110 && area.bottom() <= 32 && area.x < 109 && area.y < 31, "{area:?}");

@@ -65,6 +65,10 @@ pub enum Target {
     ContextMenu,
     /// The OK button of the properties dialog.
     PropertiesClose,
+    /// A tool-strip button of the design editor.
+    DesignStripButton(crate::app::DesignStripButton),
+    /// The design drawing surface.
+    DesignCanvas,
     /// A modal is open: nothing registered beneath this reacts.
     Backdrop,
 }
@@ -96,7 +100,9 @@ impl Target {
             | Self::CanvasMenuItem(_)
             | Self::CanvasPickerResult(_)
             | Self::ContextItem(_)
+            | Self::DesignStripButton(_)
             | Self::PropertiesClose => PointerShape::Pointer,
+            Self::DesignCanvas => PointerShape::Crosshair,
             Self::Editor | Self::ContentItem(_) => PointerShape::Text,
             Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::Backdrop => PointerShape::Default,
         }
@@ -329,6 +335,15 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
         return;
     }
     match app.active_document_kind() {
+        Some(VaultFileKind::Design) => {
+            let design = &app.structured.design;
+            regions.register(design.canvas_area, Target::DesignCanvas);
+            for (rect, button) in &design.strip_rects {
+                regions.register(*rect, Target::DesignStripButton(*button));
+            }
+            // The Documentation pane (in place of the outline) is an always-live editor.
+            regions.register(app.state.outline_area, Target::Editor);
+        }
         Some(VaultFileKind::Markdown) | None => {
             regions.register(app.state.content_area, Target::ContentBlank);
             for (index, rect) in &app.state.content_item_rects {
