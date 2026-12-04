@@ -132,7 +132,7 @@ pub(super) fn apply_editing_mode(app: &mut App, mode: EditingMode) {
     app.editor.visual_block_anchor = None;
     app.editor.pending_operator = None;
     app.editor.pending_delete = None;
-    app.editor.context_menu_state = ContextMenuState::None;
+    app.state.context_menu = None;
     app.editor.wiki_autocomplete = WikiAutocompleteState::None;
     app.state.keymap.reset_pending();
     app.editor.vim.reset_pending();

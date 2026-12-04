@@ -758,6 +758,7 @@ dependencies = [
  "mermaid-svg",
  "ratatui",
  "ratatui-image",
+ "ratatui-interact",
  "ratatui-themes",
  "ratex-katex-fonts",
  "ratex-layout",
@@ -2653,6 +2654,18 @@ dependencies = [
  "self_cell",
  "thiserror 1.0.69",
  "windows 0.58.0",
+]
+
+[[package]]
+name = "ratatui-interact"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "190ecbe884e294306784959f5fec6e2570badc7a0298d150f6b2ba8927c62a1b"
+dependencies = [
+ "crossterm",
+ "ratatui",
+ "regex",
+ "unicode-width",
 ]
 
 [[package]]

@@ -137,7 +137,7 @@ impl App {
         }
         let selected = themes.iter().position(|t| t.name == self.state.config.theme).unwrap_or(0);
         let style = self.state.config.style;
-        self.state.theme_picker = Some(ThemePicker { themes, selected, scroll_offset: 0, style, original_theme_name: self.state.config.theme.clone(), original_style: style, syntax_themes: self.state.config.syntax_themes.clone() });
+        self.state.theme_picker = Some(ThemePicker { themes, selected, scroll_offset: 0, style, original_theme_name: self.state.config.theme.clone(), original_style: style, syntax_themes: self.state.config.syntax_themes.clone(), row_rects: Vec::new() });
         self.state.dialog = DialogState::ThemeSelector;
         self.ensure_highlighter();
     }
@@ -186,6 +186,17 @@ impl App {
     pub(super) fn preview_selected_theme(&mut self) {
         if let Some(name) = self.state.theme_picker.as_ref().and_then(|picker| picker.themes.get(picker.selected)).map(|entry| entry.name.clone()) {
             self.apply_theme_named(&name);
+        }
+    }
+
+    /// Highlight theme `index` (a click on its row) and preview it.
+    pub fn theme_selector_select(&mut self, index: usize) {
+        let Some(picker) = self.state.theme_picker.as_mut() else {
+            return;
+        };
+        if index < picker.themes.len() {
+            picker.selected = index;
+            self.preview_selected_theme();
         }
     }
 

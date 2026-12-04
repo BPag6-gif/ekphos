@@ -284,6 +284,11 @@ impl AppBuilder {
                 editor_mode_selected: EditingMode::Standard,
                 diagram_viewer: None,
                 big_text_supported: false,
+                regions: crate::ui::regions::ClickRegions::default(),
+                pointer: crate::pointer::PointerState::default(),
+                context_menu: None,
+                properties: None,
+                screen_area: Rect::default(),
             },
             dependencies,
         };
@@ -300,6 +305,8 @@ impl AppBuilder {
 }
 
 mod attachments;
+mod context_menu;
+pub use context_menu::*;
 mod diagrams;
 mod document;
 pub(crate) use document::{parse_markdown_block, ParsedBlock};

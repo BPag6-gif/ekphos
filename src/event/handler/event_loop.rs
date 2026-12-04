@@ -41,6 +41,25 @@ pub(super) fn update_cursor_style(app: &mut App) {
     app.editor.set_cursor_shape(editor_shape);
 }
 
+/// The pointer shape to write now, if any, for the pointer's last known cell: the hand over anything clickable,
+/// the I-beam over text, the arrow elsewhere. `None` when the shape is unchanged or the terminal does not support
+/// OSC 22. Records the shape as shown.
+pub(super) fn next_pointer_shape(app: &mut App) -> Option<crate::pointer::PointerShape> {
+    if !app.state.pointer.supported() {
+        return None;
+    }
+    let (column, row) = app.state.pointer.last_cell()?;
+    let shape = ui::regions::pointer_shape_at(app, column, row);
+    app.state.pointer.change_to(shape)
+}
+
+/// Write the pointer shape if it changed (see [`next_pointer_shape`]).
+pub(super) fn refresh_pointer_shape(app: &mut App) {
+    if let Some(shape) = next_pointer_shape(app) {
+        write_term_control(crate::pointer::SetPointerShape(shape));
+    }
+}
+
 /// Activate the currently selected text link, wiki link, or inline image.
 /// Returns false when the content item has no selectable target.
 pub(super) fn open_selected_content_target(app: &mut App) -> bool {
@@ -69,6 +88,7 @@ pub fn run_app(terminal: &mut Terminal<CrosstermBackend<Box<dyn io::Write>>>, ap
         needs_render |= background.redraw;
         if needs_render {
             terminal.draw(|f| ui::render(f, app))?;
+            refresh_pointer_shape(app);
             app.reclaim_memory_if_requested();
             needs_render = false;
             // Rendering can enqueue background work (for example, LaTeX or
@@ -124,7 +144,10 @@ pub(super) fn process_events(_terminal: &mut Terminal<CrosstermBackend<Box<dyn i
                     return Ok(true);
                 }
             }
-            Event::Mouse(mouse) => handle_mouse_event(app, mouse),
+            Event::Mouse(mouse) => {
+                app.state.pointer.remember_cell(mouse.column, mouse.row);
+                handle_mouse_event(app, mouse);
+            }
             Event::Paste(text) => handle_paste_event(app, text),
             Event::Resize(_, _) => {}
             _ => {}
@@ -133,5 +156,6 @@ pub(super) fn process_events(_terminal: &mut Terminal<CrosstermBackend<Box<dyn i
             break;
         }
     }
+    refresh_pointer_shape(app);
     Ok(false)
 }

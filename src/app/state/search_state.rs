@@ -612,6 +612,28 @@ impl App {
         let area = self.search.search_picker_area;
         x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height
     }
+    /// Screen rect of each visible result row `(result index, rect)`. A file result with a folder hint takes two
+    /// rows; content results take one. Mirrors how `search_picker_click` maps rows back to results.
+    pub fn search_picker_visible_rows(&self) -> Vec<(usize, Rect)> {
+        let area = self.search.search_picker_results_area;
+        let SearchPickerState::Open { mode, file_results, content_results, scroll_offset, .. } = &self.search.search_picker else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        let mut y = area.y;
+        let heights: Box<dyn Iterator<Item = u16>> = match mode {
+            SearchPickerMode::Content => Box::new(std::iter::repeat_n(1, content_results.len().saturating_sub(*scroll_offset))),
+            SearchPickerMode::Files => Box::new(file_results.iter().skip(*scroll_offset).map(|result| if result.folder_hint.is_some() { 2 } else { 1 })),
+        };
+        for (offset, height) in heights.enumerate() {
+            if y >= area.bottom() {
+                break;
+            }
+            rows.push((*scroll_offset + offset, Rect::new(area.x, y, area.width, height.min(area.bottom() - y))));
+            y += height;
+        }
+        rows
+    }
     /// Handle mouse click on search picker results
     pub fn search_picker_click(&mut self, x: u16, y: u16) -> u8 {
         let results_area = self.search.search_picker_results_area;

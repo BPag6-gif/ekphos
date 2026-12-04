@@ -4,7 +4,7 @@ use crossterm::cursor::SetCursorStyle;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::{backend::CrosstermBackend, layout::Rect, Terminal};
 
-use crate::app::{App, BlockInsertMode, BlockInsertState, ContextMenuItem, ContextMenuState, DeleteType, DialogState, Focus, LinkInfo, Mode, SearchPickerState, SidebarItemKind, TaskFilterKind, WikiAutocompleteMode, WikiAutocompleteState};
+use crate::app::{App, BlockInsertMode, BlockInsertState, DeleteType, DialogState, Focus, LinkInfo, Mode, SearchPickerState, SidebarItemKind, TaskFilterKind, WikiAutocompleteMode, WikiAutocompleteState};
 use crate::clipboard::{self, ClipboardContent};
 use crate::config::{Config, EditingMode};
 use crate::editor::{CursorMove, CursorShape, Position};
@@ -14,6 +14,7 @@ use crate::vim::command::{parse_command, Command};
 use crate::vim::{FindState, PendingFind, PendingMacro, PendingMark, TextObject, TextObjectScope, VimInputMode, VimMode};
 
 mod commands;
+mod context_menu;
 mod diagram;
 mod dialogs;
 mod edit;
@@ -32,6 +33,7 @@ mod vim_modes;
 mod vim_normal;
 
 use commands::*;
+use context_menu::*;
 use diagram::*;
 use dialogs::*;
 use edit::*;

@@ -13,6 +13,8 @@ pub mod icons;
 mod graph_view;
 mod outline;
 mod panel;
+mod properties_dialog;
+pub mod regions;
 pub mod row_viewport;
 pub mod scroll;
 mod search_dialog;
@@ -30,7 +32,7 @@ use ratatui::{
     Frame,
 };
 
-use crate::app::{App, ContextMenuState, DialogState, Mode, SearchPickerState, WikiAutocompleteState};
+use crate::app::{App, DialogState, Mode, SearchPickerState, WikiAutocompleteState};
 use crate::config::Config;
 fn main_layout_constraints(zen_mode: bool, sidebar_collapsed: bool, outline_collapsed: bool, sidebar_width_percent: u16, outline_width_percent: u16) -> [Constraint; 3] {
     let sidebar_constraint = if zen_mode {
@@ -61,6 +63,7 @@ pub use sidebar::{render_sidebar, SidebarRender, SidebarView};
 pub use status_bar::render_status_bar;
 
 pub fn render(f: &mut Frame, app: &mut App) {
+    app.state.screen_area = f.area();
     render_frame(f, app);
     if app.big_headings_active() {
         content::retire_overdrawn_big_headings(f.buffer_mut());
@@ -153,13 +156,15 @@ fn render_frame(f: &mut Frame, app: &mut App) {
             if let Some(picker) = app.state.theme_picker.as_ref() {
                 let syntax_label = picker.themes.get(picker.selected).map(|entry| app.syntax_theme_label(&entry.name)).unwrap_or_default();
                 let scroll = theme_picker::render_theme_picker(f, theme_picker::ThemePickerView { theme: &app.state.theme, picker, syntax_label: &syntax_label });
-                if let (Some(scroll), Some(picker)) = (scroll, app.state.theme_picker.as_mut()) {
+                if let (Some((scroll, rows)), Some(picker)) = (scroll, app.state.theme_picker.as_mut()) {
                     picker.scroll_offset = scroll;
+                    picker.row_rects = rows;
                 }
             }
         }
         DialogState::EditorModeSelector => render_editor_mode_selector(f, app),
         DialogState::DiagramViewer => diagram_viewer::render_diagram_viewer(f, app),
+        DialogState::Properties => properties_dialog::render_properties_dialog(f, app),
         DialogState::None => {
             if app.state.show_welcome {
                 render_welcome_dialog(f, &app.state.theme);
@@ -169,9 +174,6 @@ fn render_frame(f: &mut Frame, app: &mut App) {
                 app.state.changelog_links = action.links;
             }
         }
-    }
-    if app.editor.mode == Mode::Edit && app.editor.context_menu_state != ContextMenuState::None {
-        context_menu::render_context_menu(f, app);
     }
     if app.editor.mode == Mode::Edit && !matches!(app.editor.wiki_autocomplete, WikiAutocompleteState::None) {
         wiki_autocomplete::render_wiki_autocomplete(f, app);
@@ -198,6 +200,8 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         }
     }
     toast::render_toast(f, app);
+    context_menu::render_context_menu(f, app);
+    regions::build(app, f.area());
 }
 
 #[cfg(test)]

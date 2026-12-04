@@ -23,7 +23,8 @@ pub struct ThemePickerView<'a> {
     pub syntax_label: &'a str,
 }
 
-pub fn render_theme_picker(f: &mut Frame, view: ThemePickerView<'_>) -> Option<usize> {
+/// Draws the picker; returns the scroll offset used and each visible theme row's rect `(index, rect)`.
+pub fn render_theme_picker(f: &mut Frame, view: ThemePickerView<'_>) -> Option<(usize, Vec<(usize, Rect)>)> {
     let picker = view.picker;
     let len = picker.themes.len();
     if len == 0 {
@@ -60,7 +61,9 @@ pub fn render_theme_picker(f: &mut Frame, view: ThemePickerView<'_>) -> Option<u
     lines.push(style_row(theme, picker.style));
     lines.push(syntax_row(theme, view.syntax_label));
     lines.push(Line::from(Span::styled("─".repeat(inner_w), Style::default().fg(theme.border))));
+    let mut row_rects = Vec::with_capacity(visible);
     for (row, entry) in picker.themes.iter().enumerate().skip(scroll).take(visible) {
+        row_rects.push((row, Rect::new(popup_area.x + 1, popup_area.y + 1 + lines.len() as u16, popup_area.width.saturating_sub(2), 1)));
         let is_sel = row == selected;
         let marker = if is_sel { "▶ " } else { "  " };
         let from_ratatui = crate::palette_themes::parse_name(&entry.name).is_some();
@@ -76,7 +79,7 @@ pub fn render_theme_picker(f: &mut Frame, view: ThemePickerView<'_>) -> Option<u
     lines.push(Line::from("")); // bottom padding
     let inner = Rect::new(popup_area.x + 1, popup_area.y + 1, popup_area.width.saturating_sub(2), popup_area.height.saturating_sub(2));
     f.render_widget(Paragraph::new(lines), inner);
-    Some(scroll)
+    Some((scroll, row_rects))
 }
 
 fn style_row(theme: &Theme, current: StyleMode) -> Line<'static> {

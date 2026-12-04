@@ -808,7 +808,6 @@ pub struct EditorSession {
     pub last_mouse_y: u16,
     pub editor_area: Rect,
     pub block_accent: Color,
-    pub context_menu_state: ContextMenuState,
     pub wiki_autocomplete: WikiAutocompleteState,
     pub pending_wiki_target: Option<String>,
     pub highlight_version: u64,
@@ -843,7 +842,6 @@ impl EditorSession {
             last_mouse_y: 0,
             editor_area: Rect::default(),
             block_accent,
-            context_menu_state: ContextMenuState::None,
             wiki_autocomplete: WikiAutocompleteState::None,
             pending_wiki_target: None,
             highlight_version: 0,
@@ -1078,6 +1076,16 @@ pub struct UiState {
     pub diagram_viewer: Option<Box<DiagramViewerState>>,
     /// The terminal implements the Kitty text sizing protocol (probed once at startup; false in tests).
     pub big_text_supported: bool,
+    /// Every clickable region of the last frame (see `ui::regions`).
+    pub regions: crate::ui::regions::ClickRegions,
+    /// The mouse pointer shape the terminal shows (OSC 22).
+    pub pointer: crate::pointer::PointerState,
+    /// The open right-click menu.
+    pub context_menu: Option<ContextMenu>,
+    /// The open Properties dialog.
+    pub properties: Option<Properties>,
+    /// The area of the last frame.
+    pub screen_area: Rect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -35,8 +35,17 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         handle_keybinding_warning(app, key);
         return Ok(false);
     }
+    if app.state.context_menu.is_some() {
+        handle_context_menu_key(app, key);
+        return Ok(false);
+    }
     if app.state.footer.settings_menu.is_some() {
         handle_settings_menu_key(app, key);
+        return Ok(false);
+    }
+    if is_context_menu_key(key) && context_menu_key_allowed(app) {
+        app.state.keymap.reset_pending();
+        open_context_menu_for_focus(app);
         return Ok(false);
     }
     match app.state.dialog {
@@ -127,6 +136,13 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         DialogState::DiagramViewer => {
             app.state.keymap.reset_pending();
             handle_diagram_viewer_key(app, key);
+            return Ok(false);
+        }
+        DialogState::Properties => {
+            app.state.keymap.reset_pending();
+            if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') | KeyCode::Char(' ')) {
+                app.close_properties();
+            }
             return Ok(false);
         }
         DialogState::None => {}
