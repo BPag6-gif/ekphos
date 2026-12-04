@@ -17,7 +17,7 @@ impl App {
         let Some(ContentItem::Diagram { range, .. }) = self.document.content_items.get(item_index) else {
             return false;
         };
-        if self.images.picker.is_none() && !crate::ui::graphics_fallback(self) {
+        if self.images.picker.is_none() && !crate::ui::diagram_text_mode(self) {
             self.show_toast("This terminal can't display images, so the diagram viewer is unavailable", ToastKind::Error);
             return true;
         }

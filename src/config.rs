@@ -60,6 +60,9 @@ pub struct GeneralConfig {
     pub inline_latex_height: u16,
     #[serde(default = "default_diagram_height")]
     pub diagram_height: u16,
+    /// Draw Mermaid diagrams as box-drawing text even when the terminal can show images.
+    #[serde(default = "default_text_diagrams")]
+    pub text_diagrams: bool,
     #[serde(default = "default_sidebar_width_percent")]
     pub sidebar_width_percent: i64,
     #[serde(default = "default_outline_width_percent")]
@@ -232,6 +235,9 @@ fn default_latex_height() -> u16 {
 fn default_inline_latex_height() -> u16 {
     2
 }
+fn default_text_diagrams() -> bool {
+    true
+}
 fn default_diagram_height() -> u16 {
     20
 }
@@ -280,6 +286,7 @@ impl Default for GeneralConfig {
             latex_height: default_latex_height(),
             inline_latex_height: default_inline_latex_height(),
             diagram_height: default_diagram_height(),
+            text_diagrams: default_text_diagrams(),
             sidebar_width_percent: default_sidebar_width_percent(),
             outline_width_percent: default_outline_width_percent(),
             sidebar_collapsed: default_sidebar_collapsed(),

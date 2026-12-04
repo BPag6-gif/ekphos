@@ -189,7 +189,7 @@ mod tests {
             std::fs::create_dir_all(&vault).unwrap();
             let note = vault.join("Diagrams.md");
             std::fs::write(&note, "# Diagrams\n\n```mermaid\nflowchart TD\n  A[Start] --> B{Ok?}\n  B --> C[One]\n  B --> D[Two]\n  C --> E[End]\n  D --> E\n```\n\n```mermaid\npie\n  \"a\": 1\n  \"b\": 2\n```\n").unwrap();
-            let config = Config { general: crate::config::GeneralConfig { welcome_shown: false, check_updates: false, ..Default::default() }, ..Default::default() };
+            let config = Config { general: crate::config::GeneralConfig { welcome_shown: false, check_updates: false, text_diagrams: false, ..Default::default() }, ..Default::default() };
             let mut app = App::new_injected(config, vault, None, AppDependencies::headless(root.join("config"), root.join("cache")));
             app.state.show_welcome = false;
             app.state.show_changelog = false;

@@ -47,7 +47,7 @@ fn main_layout_constraints(zen_mode: bool, sidebar_collapsed: bool, outline_coll
     [sidebar_constraint, Constraint::Min(20), outline_constraint]
 }
 
-pub(crate) use content::{content_item_click_col, graphics_fallback};
+pub(crate) use content::{content_item_click_col, diagram_text_mode};
 pub use content::render_content;
 pub use dialogs::{
     render_changelog_dialog, render_create_document_dialog, render_create_folder_dialog, render_create_note_in_folder_dialog, render_create_wiki_note_dialog, render_delete_confirm_dialog, render_delete_folder_confirm_dialog, render_directory_not_found_dialog, render_editor_mode_selector,
@@ -214,7 +214,7 @@ mod tests {
             let vault = root.join("vault");
             fs::create_dir_all(&vault).unwrap();
             fs::write(vault.join("fixture.md"), content).unwrap();
-            let config = Config { general: crate::config::GeneralConfig { welcome_shown: false, check_updates: false, ..Default::default() }, ..Default::default() };
+            let config = Config { general: crate::config::GeneralConfig { welcome_shown: false, check_updates: false, text_diagrams: false, ..Default::default() }, ..Default::default() };
             let dependencies = AppDependencies::headless(root.join("config"), root.join("cache"));
             let mut app = App::new_injected(config, vault, None, dependencies);
             app.state.show_welcome = false;
@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 9_327_969_817_937_977_406);
+        assert_eq!(fixture.hash(100, 30), 2_984_746_518_872_497_112);
     }
 
     #[test]
@@ -273,7 +273,7 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [3_242_509_773_644_711_412, 15_122_763_512_294_039_542, 9_327_969_817_937_977_406, 13_673_851_747_626_614_398]);
+        assert_eq!(actual, [3_242_509_773_644_711_412, 18_336_622_976_769_901_238, 2_984_746_518_872_497_112, 1_608_153_738_911_723_880]);
     }
 
     #[test]
@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 14_858_742_112_768_132_862);
+        assert_eq!(fixture.hash(100, 30), 10_668_452_659_036_786_920);
     }
 
     #[test]
@@ -700,7 +700,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 8_153_800_677_650_734_324);
+        assert_eq!(fixture.hash(100, 36), 12_768_596_441_193_480_573);
     }
 
     #[test]
@@ -1196,7 +1196,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 5_990_156_985_224_256_727);
+        assert_eq!(fixture.hash(100, 30), 9_711_073_212_451_460_833);
     }
 
     #[test]
@@ -1204,7 +1204,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 2_830_366_357_827_332_776);
+        assert_eq!(fixture.hash(72, 22), 3_716_367_972_518_749_933);
     }
 
     #[test]

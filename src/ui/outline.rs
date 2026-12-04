@@ -63,7 +63,7 @@ pub fn render_outline(f: &mut Frame, view: OutlineView<'_>, area: Rect) -> Outli
     let inner = render_panel(f, &frame, area);
     let mut outline = List::new(items);
     if view.editor.mode != Mode::Edit {
-        outline = outline.highlight_style(Style::default().bg(theme.selection).add_modifier(Modifier::BOLD)).highlight_symbol("▶ ");
+        outline = outline.highlight_style(Style::default().bg(theme.selection).add_modifier(Modifier::BOLD));
     }
     let len = view.document.outline.len();
     let height = inner.height as usize;
@@ -85,9 +85,8 @@ fn render_collapsed_outline(f: &mut Frame, view: &OutlineView<'_>, area: Rect) -
         .document
         .outline
         .iter()
-        .enumerate()
-        .map(|(idx, item)| {
-            let is_selected = !in_edit_mode && view.document.outline_state.selected() == Some(idx);
+        
+        .map(|item| {
             let symbol = match item.level {
                 1 => "◆", // H1
                 2 => "■", // H2
@@ -100,7 +99,7 @@ fn render_collapsed_outline(f: &mut Frame, view: &OutlineView<'_>, area: Rect) -
                 3 => Style::default().fg(outline_theme.heading3),
                 _ => Style::default().fg(outline_theme.heading4),
             };
-            let display = if is_selected { format!("▶{}", symbol) } else { format!(" {}", symbol) };
+            let display = symbol.to_string();
             ListItem::new(Line::from(Span::styled(display, style)))
         })
         .collect();

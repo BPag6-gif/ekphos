@@ -10,7 +10,7 @@ use ratatui_image::{
     Resize,
 };
 
-use super::content::{cached_diagram_text, cached_source_listing, diagram_background, diagram_needs_backdrop, diagram_palette, diagram_text_style, graphics_fallback, opaque_rgb};
+use super::content::{cached_diagram_text, cached_source_listing, diagram_background, diagram_needs_backdrop, diagram_palette, diagram_text_mode, diagram_text_style, opaque_rgb};
 use super::panel::full_view_block;
 use crate::app::{App, DiagramViewerState};
 use crate::config::Theme;
@@ -65,7 +65,7 @@ fn render(frame: &mut Frame, app: &mut App, viewer: &mut DiagramViewerState) {
     let body = Rect { height: inner.height.saturating_sub(status_rows), ..inner };
     let canvas = Rect { width: body.width.saturating_sub(1), height: body.height.saturating_sub(1), ..body };
     viewer.canvas = canvas;
-    viewer.text.active = graphics_fallback(app);
+    viewer.text.active = diagram_text_mode(app);
     let message = if viewer.text.active { prepare_text(app, viewer) } else { prepare_frame(app, viewer, &theme) };
     match &message {
         None if viewer.text.active && !viewer.help_visible => {

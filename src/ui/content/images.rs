@@ -240,6 +240,11 @@ pub(crate) fn graphics_fallback(app: &App) -> bool {
     app.images.picker.as_ref().is_none_or(|picker| picker.protocol_type() == ProtocolType::Halfblocks)
 }
 
+/// Mermaid is drawn as text when the terminal can't show images, or when the user prefers text diagrams.
+pub(crate) fn diagram_text_mode(app: &App) -> bool {
+    app.state.config.general.text_diagrams || graphics_fallback(app)
+}
+
 fn math_text_key(preamble_hash: u64, latex: &str, block: bool) -> (u64, bool) {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();

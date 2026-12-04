@@ -29,7 +29,7 @@ mod wrapping;
 use blocks::*;
 use diagrams::*;
 pub(crate) use diagrams::{cached_diagram_text, cached_source_listing, diagram_background, diagram_needs_backdrop, diagram_palette, diagram_text_style, opaque_rgb};
-pub(crate) use images::graphics_fallback;
+pub(crate) use images::diagram_text_mode;
 use images::*;
 use inline::*;
 pub use layout::render_content;

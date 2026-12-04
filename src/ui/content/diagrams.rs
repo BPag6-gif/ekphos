@@ -107,7 +107,7 @@ pub(super) fn prepare_diagrams(app: &mut App, viewport: Size, render_images: boo
     if diagrams.is_empty() {
         return states;
     }
-    if graphics_fallback(app) {
+    if diagram_text_mode(app) {
         let width = text_fit_width(diagram_card_width(viewport.width));
         for (index, source) in diagrams {
             states[index] = Some(match cached_diagram_text(app, &source, width, true) {

@@ -41,7 +41,10 @@ pub struct SettingsEntry {
     pub toggle: fn(&mut App),
 }
 
-pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[SettingsEntry { label: "Live editor", checked: |app| app.state.config.editor.live_editor, toggle: App::toggle_live_editor }];
+pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
+    SettingsEntry { label: "Live editor", checked: |app| app.state.config.editor.live_editor, toggle: App::toggle_live_editor },
+    SettingsEntry { label: "Text diagrams", checked: |app| app.state.config.general.text_diagrams, toggle: App::toggle_text_diagrams },
+];
 
 /// Open Settings drop-up. `area` and `row_rects` are written by the renderer for mouse hit-testing.
 #[derive(Debug, Clone, Default)]
@@ -73,6 +76,14 @@ impl App {
         self.state.config.editor.live_editor = !self.state.config.editor.live_editor;
         if let Err(error) = self.state.config.save_to_dir(&self.dependencies.config_dir) {
             self.show_error_toast(format!("Could not save the live editor setting: {error}"));
+        }
+    }
+
+    /// Flip `general.text_diagrams` (Mermaid as text even in image-capable terminals) and persist it.
+    pub fn toggle_text_diagrams(&mut self) {
+        self.state.config.general.text_diagrams = !self.state.config.general.text_diagrams;
+        if let Err(error) = self.state.config.save_to_dir(&self.dependencies.config_dir) {
+            self.show_error_toast(format!("Could not save the text diagrams setting: {error}"));
         }
     }
 
