@@ -330,6 +330,7 @@ pub use memory::*;
 mod search_state;
 mod services;
 mod structured;
+pub use structured::READ_ONLY_MESSAGE;
 mod tasks_state;
 pub use tasks_state::*;
 mod toolbar;

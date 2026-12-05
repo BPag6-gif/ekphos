@@ -98,9 +98,27 @@ fn base_worker_loop(receiver: std::sync::mpsc::Receiver<BaseWorkerCommand>, send
     }
 }
 
+/// The status message shown when something would change a read-only document (a Word document).
+pub const READ_ONLY_MESSAGE: &str = "Word documents are read-only";
+
 impl App {
     pub fn active_document_kind(&self) -> Option<crate::vault::VaultFileKind> {
         self.current_note().map(|note| note.kind)
+    }
+
+    /// Whether the open document is never written (a Word document). The one check behind every refusal: entering
+    /// the editors, saving, highlights and comments, task toggling and the menu items that would edit.
+    pub fn is_read_only(&self) -> bool {
+        self.active_document_kind().is_some_and(crate::vault::VaultFileKind::is_read_only)
+    }
+
+    /// Refuse an edit of a read-only document: shows [`READ_ONLY_MESSAGE`] and returns true.
+    pub fn refuse_if_read_only(&mut self) -> bool {
+        let read_only = self.is_read_only();
+        if read_only {
+            self.state.status_message = Some(READ_ONLY_MESSAGE.to_string());
+        }
+        read_only
     }
 
     /// Parse the active Base or Canvas document and replace the corresponding
@@ -113,7 +131,7 @@ impl App {
             self.structured.canvas = CanvasViewState::default();
             return;
         };
-        if kind.is_markdown() {
+        if kind.renders_as_markdown() {
             self.structured.base_worker.cancel();
             self.structured.parse_key = None;
             return;
@@ -125,7 +143,7 @@ impl App {
         let reset_canvas_selection = self.structured.parse_key.is_none_or(|key| key.0 != note_id);
         let source = self.current_body().unwrap_or_default().to_string();
         match kind {
-            crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design => {}
+            crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design | crate::vault::VaultFileKind::Word => {}
             crate::vault::VaultFileKind::Base => self.refresh_base(&source),
             crate::vault::VaultFileKind::Canvas => self.refresh_canvas(&source, reset_canvas_selection),
         }

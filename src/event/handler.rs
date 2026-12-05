@@ -40,6 +40,8 @@ mod standard;
 mod toolbar;
 mod vim_modes;
 mod vim_normal;
+#[cfg(test)]
+mod word_tests;
 
 use annotations::*;
 use commands::*;

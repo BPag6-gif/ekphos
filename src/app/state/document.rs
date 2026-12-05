@@ -290,7 +290,7 @@ impl App {
 
     pub fn update_content_items(&mut self) {
         self.sync_design_view();
-        if self.active_document_kind().is_some_and(|kind| !kind.is_markdown()) {
+        if self.active_document_kind().is_some_and(|kind| !kind.renders_as_markdown()) {
             self.document.content_items.clear();
             self.document.document_tables.clear();
             self.document.document_links.clear();

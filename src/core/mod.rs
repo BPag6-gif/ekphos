@@ -2,6 +2,7 @@
 
 pub mod annotations;
 pub mod divider;
+pub mod docx;
 pub mod latex;
 pub mod latex_unicode;
 pub mod markdown;

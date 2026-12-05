@@ -51,7 +51,7 @@ fn prepare_target(app: &mut App, target: &ContextTarget) {
             app.document.outline_state.select(Some(*index));
             app.state.focus = Focus::Outline;
         }
-        ContextTarget::ContentLink { item, .. } | ContextTarget::ContentWiki { item, .. } | ContextTarget::ContentImage { item, .. } | ContextTarget::ContentDiagram { item } | ContextTarget::ContentTask { item } | ContextTarget::ContentFold { item, .. } | ContextTarget::ContentProse { item } => {
+        ContextTarget::ContentLink { item, .. } | ContextTarget::ContentWiki { item, .. } | ContextTarget::ContentImage { item, .. } | ContextTarget::ContentDiagram { item } | ContextTarget::ContentTask { item } | ContextTarget::ContentFold { item, .. } | ContextTarget::ContentProse { item } | ContextTarget::ContentLine { item } => {
             app.state.focus = Focus::Content;
             if app.is_content_item_visible(*item) {
                 app.document.content_cursor = *item;
@@ -344,7 +344,7 @@ pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: C
             }
         }
         A::CopyLine => {
-            if let ContextTarget::ContentProse { item } = target {
+            if let ContextTarget::ContentProse { item } | ContextTarget::ContentLine { item } = target {
                 if let Some(text) = app.content_item_text(item) {
                     app.copy_text_to_clipboard(&text, "the line");
                 }

@@ -80,13 +80,14 @@ impl App {
             _ => None,
         };
         let previous_fingerprints: HashMap<NoteId, crate::vault::FileFingerprint> = self.vault.notes.iter().filter_map(|note| self.vault.fingerprint(note.id).map(|fingerprint| (note.id, fingerprint))).collect();
-        let (vault, catalog) = match crate::vault::Vault::scan(&notes_path) {
+        let (mut vault, catalog) = match crate::vault::Vault::scan(&notes_path) {
             Ok(result) => result,
             Err(error) => {
                 self.show_error_toast(format!("Could not reload vault: {error}"));
                 return;
             }
         };
+        vault.set_media_dir(self.dependencies.cache_dir.join("docx-media"));
         self.vault.replace(vault);
         self.vault.catalog_generation = self.vault.catalog_generation.wrapping_add(1);
         self.vault.body_cache.retain_valid(&self.vault.inner);
@@ -270,6 +271,9 @@ impl App {
         }
     }
     pub(crate) fn persist_active_body(&mut self, body: String) -> bool {
+        if self.refuse_if_read_only() {
+            return false;
+        }
         let Some((note_id, path)) = self.current_note().and_then(|note| note.file_path.clone().map(|path| (note.id, path))) else {
             return false;
         };
@@ -489,6 +493,7 @@ impl App {
             crate::vault::VaultFileKind::Canvas => "{\n  \"nodes\": [],\n  \"edges\": []\n}\n".to_string(),
             crate::vault::VaultFileKind::Base => "views:\n  - type: table\n    name: Table\n".to_string(),
             crate::vault::VaultFileKind::Design => crate::design::format::new_file_contents(),
+            crate::vault::VaultFileKind::Word => return false,
         };
         if let Err(error) = crate::vault::save_note(&file_path, &content) {
             self.state.dialog_error = Some(format!("Unable to create {}: {error}", kind.display_name().to_ascii_lowercase()));

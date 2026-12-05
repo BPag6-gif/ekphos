@@ -384,7 +384,7 @@ fn handle_structured_document_mouse(app: &mut App, mouse: crossterm::event::Mous
                 _ => false,
             }
         }
-        Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design) | None => false,
+        Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design | crate::vault::VaultFileKind::Word) | None => false,
     }
 }
 

@@ -33,6 +33,9 @@ pub enum VaultFileKind {
     /// `Name.design.md`: a Markdown note led by an ```` ```asciiflow ```` drawing (see `crate::design`).
     /// Markdown everywhere (search, links, graph); the design editor replaces the panes in developer mode.
     Design,
+    /// A Word document (`Name.docx`): read-only. Its body is the document converted to Markdown in memory
+    /// (`crate::core::docx`); nothing is ever written back.
+    Word,
 }
 
 impl VaultFileKind {
@@ -44,6 +47,8 @@ impl VaultFileKind {
             Some("md") => Some(Self::Markdown),
             Some("base") => Some(Self::Base),
             Some("canvas") => Some(Self::Canvas),
+            // Word's `~$name.docx` lock files are not documents.
+            Some(extension) if extension.eq_ignore_ascii_case("docx") && !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("~$")) => Some(Self::Word),
             _ => None,
         }
     }
@@ -54,6 +59,7 @@ impl VaultFileKind {
             Self::Base => "base",
             Self::Canvas => "canvas",
             Self::Design => "design.md",
+            Self::Word => "docx",
         }
     }
 
@@ -63,6 +69,7 @@ impl VaultFileKind {
             Self::Base => "Base",
             Self::Canvas => "Canvas",
             Self::Design => "Design",
+            Self::Word => "Word document",
         }
     }
 
@@ -75,8 +82,20 @@ impl VaultFileKind {
         }
     }
 
+    /// Markdown on disk: the kinds that note-only services (search, links, graph, tasks) may read as text.
     pub const fn is_markdown(self) -> bool {
         matches!(self, Self::Markdown | Self::Design)
+    }
+
+    /// Whether Ekphos never writes this kind (edit, save, highlight and task toggling are all refused).
+    pub const fn is_read_only(self) -> bool {
+        matches!(self, Self::Word)
+    }
+
+    /// Whether the note view renders this kind's body as Markdown: the Markdown kinds, and Word documents
+    /// (whose body is their conversion).
+    pub const fn renders_as_markdown(self) -> bool {
+        matches!(self, Self::Markdown | Self::Design | Self::Word)
     }
 }
 
@@ -120,6 +139,8 @@ pub enum CatalogEntry {
 pub struct Vault {
     root: PathBuf,
     notes: HashMap<NoteId, VaultRecord>,
+    /// Where images of converted Word documents are written (`None`: they show as text placeholders).
+    media_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -163,11 +184,16 @@ impl Vault {
         assign_unique_note_ids(&mut entries);
         let mut notes = HashMap::new();
         collect_notes(&entries, &mut notes);
-        Ok((Self { root, notes }, entries))
+        Ok((Self { root, notes, media_dir: None }, entries))
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Name the folder that receives the images of Word documents opened from this vault.
+    pub fn set_media_dir(&mut self, dir: PathBuf) {
+        self.media_dir = Some(dir);
     }
 
     pub fn fingerprint(&self, id: NoteId) -> Option<FileFingerprint> {
@@ -189,6 +215,12 @@ impl Vault {
         let note = self.notes.get(&id).ok_or(VaultError::NotFound(id))?;
         let path = self.root.join(note.path.as_str());
         self.validate(id)?;
+        if VaultFileKind::from_path(&path) == Some(VaultFileKind::Word) {
+            // A Word document's body is its Markdown conversion; a file that cannot be converted shows why.
+            let body = crate::core::docx::body_or_error(&path, self.media_dir.as_deref());
+            self.validate(id)?;
+            return Ok(Arc::<str>::from(body));
+        }
         let bytes = fs::read(&path).map_err(|source| VaultError::Io { path: path.clone(), source })?;
         self.validate(id)?;
         let body = String::from_utf8(bytes).map_err(|_| VaultError::InvalidEncoding(path))?;
@@ -488,6 +520,9 @@ static SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Atomically replace a note with a flushed sibling temporary file.
 pub fn save_note(path: &Path, content: &str) -> io::Result<()> {
+    if VaultFileKind::from_path(path).is_some_and(VaultFileKind::is_read_only) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Word documents are read-only"));
+    }
     let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "note has no parent directory"))?;
     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("note.md");
     let permissions = fs::metadata(path).ok().map(|metadata| metadata.permissions());
@@ -592,6 +627,56 @@ mod tests {
         kinds.sort_by_key(|kind| kind.extension());
         assert_eq!(kinds, vec![VaultFileKind::Base, VaultFileKind::Canvas, VaultFileKind::Markdown]);
         assert!(contains_supported_document(&root));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn word_documents_are_catalogued_but_lock_files_and_legacy_doc_are_not() {
+        let root = fixture();
+        fs::write(root.join("Report.docx"), crate::core::docx::test_support::docx(&crate::core::docx::test_support::para("x"))).unwrap();
+        fs::write(root.join("~$Report.docx"), b"owner file").unwrap();
+        fs::write(root.join("Legacy.doc"), b"old").unwrap();
+        assert_eq!(VaultFileKind::from_path(Path::new("a/Report.docx")), Some(VaultFileKind::Word));
+        assert_eq!(VaultFileKind::from_path(Path::new("a/Report.DOCX")), Some(VaultFileKind::Word));
+        assert_eq!(VaultFileKind::from_path(Path::new("a/~$Report.docx")), None);
+        assert_eq!(VaultFileKind::from_path(Path::new("a/Legacy.doc")), None);
+        let (_, entries) = Vault::scan(&root).unwrap();
+        let names: Vec<_> = entries.iter().filter_map(|entry| if let CatalogEntry::Note(note) = entry { Some(note.metadata.title.clone()) } else { None }).collect();
+        assert_eq!(names, ["Report"]);
+        assert!(VaultFileKind::Word.is_read_only() && !VaultFileKind::Word.is_markdown() && VaultFileKind::Word.renders_as_markdown());
+        assert!(!VaultFileKind::creatable(true).contains(&VaultFileKind::Word), "the create dialog never offers Word");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn word_bodies_are_converted_on_load_and_cached_by_fingerprint() {
+        use crate::core::docx::test_support::{docx, para};
+        let root = fixture();
+        let path = root.join("Report.docx");
+        fs::write(&path, docx(&para("First draft"))).unwrap();
+        let (vault, entries) = Vault::scan(&root).unwrap();
+        let id = entries.iter().find_map(|entry| if let CatalogEntry::Note(note) = entry { Some(note.metadata.id) } else { None }).unwrap();
+        let mut cache = BodyCache::default();
+        let body = cache.take_or_load(&vault, id).unwrap();
+        assert_eq!(&*body, "First draft\n");
+        assert_eq!((cache.stats().hits, cache.stats().misses), (0, 1));
+        // Unchanged file: the converted body comes back from the cache without converting again.
+        cache.insert(id, vault.fingerprint(id).unwrap(), body);
+        assert_eq!(&*cache.take_or_load(&vault, id).unwrap(), "First draft\n");
+        assert_eq!((cache.stats().hits, cache.stats().misses), (1, 1));
+        // A changed file is a different fingerprint, so the cached body is not trusted.
+        fs::write(&path, docx(&para("Second, longer draft"))).unwrap();
+        let (vault, _) = Vault::scan(&root).unwrap();
+        cache.retain_valid(&vault);
+        assert_eq!(&*cache.take_or_load(&vault, id).unwrap(), "Second, longer draft\n");
+        assert_eq!(cache.stats().misses, 2);
+        // An unreadable file loads as an explanation, not an error.
+        fs::write(&path, b"junk").unwrap();
+        let (vault, _) = Vault::scan(&root).unwrap();
+        assert!(vault.load_body(id).unwrap().starts_with("Couldn't read this Word document: "));
+        // And is never written.
+        assert_eq!(save_note(&path, "x").unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&path).unwrap(), b"junk");
         let _ = fs::remove_dir_all(root);
     }
 

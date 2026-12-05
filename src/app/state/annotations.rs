@@ -332,6 +332,9 @@ impl App {
 
     /// Highlight the current selection in `color`, with `comment` on the last highlight.
     pub fn highlight_current_selection(&mut self, color: HighlightColor, comment: Option<&str>) -> bool {
+        if self.refuse_if_read_only() {
+            return false;
+        }
         let Some((start, end)) = self.annotation_selection() else {
             self.show_error_toast("Select some text to highlight");
             return false;
@@ -340,7 +343,7 @@ impl App {
     }
 
     fn highlight_range(&mut self, start: SourcePos, end: SourcePos, color: HighlightColor, comment: Option<&str>) -> bool {
-        if !self.annotations_available() {
+        if self.refuse_if_read_only() || !self.annotations_available() {
             return false;
         }
         let lines = self.annotation_lines();
@@ -431,6 +434,9 @@ impl App {
 
     /// Open the comment box to highlight the current selection in `color` with a comment.
     pub fn open_comment_for_selection(&mut self, color: HighlightColor) -> bool {
+        if self.refuse_if_read_only() {
+            return false;
+        }
         if !self.can_highlight_selection() {
             self.show_error_toast("Select some text to highlight");
             return false;

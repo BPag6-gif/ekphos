@@ -39,6 +39,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 memmap2 = "0.9"
 ratatui-themes = "0.4.0"
 ratatui-interact = { version = "=0.5.4", default-features = false }
+zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2"] }
+roxmltree = "=0.20.0"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 clipboard-rs = { version = "0.3", default-features = false, features = ["image", "wayland"] }

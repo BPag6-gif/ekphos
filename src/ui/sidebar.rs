@@ -101,6 +101,7 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
                         Some(crate::vault::VaultFileKind::Base) => (icons::BASE.to_string(), Some(theme.info)),
                         Some(crate::vault::VaultFileKind::Canvas) => (icons::CANVAS.to_string(), Some(theme.secondary)),
                         Some(crate::vault::VaultFileKind::Design) => (icons::DESIGN.to_string(), Some(theme.warning)),
+                        Some(crate::vault::VaultFileKind::Word) => (icons::WORD.to_string(), Some(theme.info)),
                         Some(crate::vault::VaultFileKind::Markdown) | None => (icons::NOTE.to_string(), Some(theme.primary)),
                     };
                     let icon = format!("{icon} ");

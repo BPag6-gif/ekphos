@@ -43,6 +43,9 @@ impl App {
     }
 
     pub fn enter_edit_mode(&mut self) {
+        if self.refuse_if_read_only() {
+            return;
+        }
         if self.design_view_active() {
             self.design_enter_documentation_edit();
             return;

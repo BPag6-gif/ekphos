@@ -183,6 +183,7 @@ fn render_status_line(f: &mut Frame, app: &App, area: Rect) {
         vec![]
     };
     let zen_indicator = if app.state.zen_mode { vec![Span::styled("zen  ", Style::default().fg(theme.info).add_modifier(Modifier::BOLD))] } else { vec![] };
+    let read_only_indicator = if app.is_read_only() { vec![Span::styled("Word · read-only  ", Style::default().fg(theme.info).add_modifier(Modifier::BOLD))] } else { vec![] };
     let stats = Span::styled(format!("{} words", word_count), Style::default().fg(statusbar.mode));
     let position = Span::styled(format!("  {}%", percentage), Style::default().fg(statusbar.mode));
     let help_label = if app.editor.mode == Mode::Edit { "  F1 help " } else { "  ? help " };
@@ -197,6 +198,7 @@ fn render_status_line(f: &mut Frame, app: &App, area: Rect) {
     let mut right_content = recording_indicator;
     right_content.extend(indexing_indicator);
     right_content.extend(zen_indicator);
+    right_content.extend(read_only_indicator);
     right_content.extend(vec![stats, position, help]);
     let content_width = if app.state.zen_mode { (area.width as usize).min(ZEN_MAX_WIDTH as usize) } else { area.width as usize };
     let left_width: usize = left_content.iter().map(|s| s.content.chars().count()).sum();

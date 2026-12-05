@@ -383,7 +383,7 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
             // The Documentation pane (in place of the outline) is an always-live editor.
             regions.register(app.state.outline_area, Target::Editor);
         }
-        Some(VaultFileKind::Markdown) | None => {
+        Some(VaultFileKind::Markdown | VaultFileKind::Word) | None => {
             regions.register(app.state.content_area, Target::ContentBlank);
             for (index, rect) in &app.state.content_item_rects {
                 regions.register(*rect, Target::ContentItem(*index));

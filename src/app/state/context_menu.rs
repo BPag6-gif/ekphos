@@ -28,6 +28,8 @@ pub enum ContextTarget {
     /// A heading, foldable callout or `<details>` block; `folded` is its current state.
     ContentFold { item: usize, folded: bool },
     ContentProse { item: usize },
+    /// A line (prose or task) of a read-only document: nothing that edits is offered.
+    ContentLine { item: usize },
     /// Any of the content targets above, over text that is selected: the same menu with Copy first.
     ContentSelected(Box<ContextTarget>),
     /// The text editor. `link` is the external URL under the pointer, if any.
@@ -147,7 +149,12 @@ pub fn context_items(target: &ContextTarget) -> Vec<ContextItem> {
             if *kind == crate::vault::VaultFileKind::Markdown {
                 items.push(item(A::OpenInEditor, "Open in editor"));
             }
-            items.extend([item(A::Rename, "Rename"), item(A::Duplicate, "Duplicate"), item(A::Cut, "Move (cut)"), item(A::CopyPath, "Copy path"), item(A::Reveal, REVEAL_LABEL), item(A::Properties, "Properties"), item(A::Delete, "Delete")]);
+            items.extend([item(A::Rename, "Rename"), item(A::Duplicate, "Duplicate")]);
+            // A Word document cannot be moved (Move rewrites wiki links, which are Markdown-only).
+            if *kind != crate::vault::VaultFileKind::Word {
+                items.push(item(A::Cut, "Move (cut)"));
+            }
+            items.extend([item(A::CopyPath, "Copy path"), item(A::Reveal, REVEAL_LABEL), item(A::Properties, "Properties"), item(A::Delete, "Delete")]);
             items
         }
         ContextTarget::SidebarFolder { is_root, can_paste, can_design, .. } => {
@@ -187,6 +194,7 @@ pub fn context_items(target: &ContextTarget) -> Vec<ContextItem> {
         ContextTarget::ContentTask { .. } => vec![item(A::ToggleTask, "Toggle")],
         ContextTarget::ContentFold { folded, .. } => vec![item(A::ToggleFold, if *folded { "Unfold" } else { "Fold" })],
         ContextTarget::ContentProse { .. } => vec![item(A::EditHere, "Edit note here"), item(A::CopyLine, "Copy line")],
+        ContextTarget::ContentLine { .. } => vec![item(A::CopyLine, "Copy line")],
         ContextTarget::ContentSelected(inner) => {
             let mut items = vec![item(A::CopySelection, "Copy")];
             items.extend(context_items(inner));
@@ -447,7 +455,7 @@ impl App {
             Target::ContentItem(_) | Target::InlineImage { .. } | Target::CommentMarker { editor: false } => {
                 let target = match crate::ui::regions::content_hit_at(self, column, row) {
                     Some(hit) => self.content_context_target(hit),
-                    None => ContextTarget::ContentProse { item: crate::ui::regions::content_item_at(self, row)?.0 },
+                    None => self.prose_target(crate::ui::regions::content_item_at(self, row)?.0),
                 };
                 let over_selection = self.pointer_over_content_selection(row);
                 let annotation = self.content_pos_at(column, row).and_then(|(line, col)| self.annotation_at_source(line, col));
@@ -495,6 +503,7 @@ impl App {
 
     pub fn content_context_target(&self, hit: ContentHit) -> ContextTarget {
         match hit {
+            ContentHit::Task { item } if self.is_read_only() => ContextTarget::ContentLine { item },
             ContentHit::Task { item } => ContextTarget::ContentTask { item },
             ContentHit::Link { item, url } => ContextTarget::ContentLink { item, url },
             ContentHit::Wiki { item, link } => ContextTarget::ContentWiki { item, target: link.target, heading: link.heading, is_valid: link.is_valid },
@@ -514,7 +523,16 @@ impl App {
                 };
                 ContextTarget::ContentFold { item, folded }
             }
-            ContentHit::Prose { item } => ContextTarget::ContentProse { item },
+            ContentHit::Prose { item } => self.prose_target(item),
+        }
+    }
+
+    /// The menu target for a plain line: editable in a note, copy-only in a read-only document.
+    fn prose_target(&self, item: usize) -> ContextTarget {
+        if self.is_read_only() {
+            ContextTarget::ContentLine { item }
+        } else {
+            ContextTarget::ContentProse { item }
         }
     }
 
@@ -544,7 +562,7 @@ impl App {
                 Some((self.outline_context_target(index)?, (area.x.saturating_add(3), area.y + 1 + row)))
             }
             Focus::Content => {
-                if !matches!(self.active_document_kind(), Some(crate::vault::VaultFileKind::Markdown) | None) {
+                if !matches!(self.active_document_kind(), Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Word) | None) {
                     return None;
                 }
                 let item = self.document.content_cursor;

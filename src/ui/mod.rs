@@ -102,7 +102,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         Mode::Normal => match app.active_document_kind() {
             Some(crate::vault::VaultFileKind::Base) => base_view::render_base_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Canvas) => canvas_view::render_canvas_view(f, app, chunks[1]),
-            Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design) | None => render_content(f, app, chunks[1]),
+            Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design | crate::vault::VaultFileKind::Word) | None => render_content(f, app, chunks[1]),
         },
         Mode::Edit => {
             let layout = editor::editor_layout(app.state.zen_mode, app.state.config.style, chunks[1]);

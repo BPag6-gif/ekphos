@@ -19,11 +19,13 @@ fn handle_content_selection_key(app: &mut App, key: crossterm::event::KeyEvent) 
         return true;
     }
     // The highlight keys act on the selection, so they must run before it is dropped.
-    if app.annotations_available() {
+    if app.annotations_available() || app.is_read_only() {
         for command in [AppCommand::HighlightSelection, AppCommand::CommentSelection] {
             if app.state.keymap.is_single_key_for(command, key) {
                 app.state.keymap.reset_pending();
-                execute_app_command(app, command);
+                if !app.refuse_if_read_only() {
+                    execute_app_command(app, command);
+                }
                 return true;
             }
         }
@@ -275,7 +277,7 @@ fn handle_structured_document_key(app: &mut App, key: crossterm::event::KeyEvent
                 _ => return false,
             }
         }
-        Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design) | None => return false,
+        Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design | crate::vault::VaultFileKind::Word) | None => return false,
     }
     true
 }
