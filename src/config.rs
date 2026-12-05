@@ -107,6 +107,9 @@ pub struct UiConfig {
     /// Show the File | Edit | View | Go | Help menu bar across the top of the screen.
     #[serde(default = "default_menu_bar")]
     pub menu_bar: bool,
+    /// Show the document tab bar above the content pane. Off restores the single-document layout.
+    #[serde(default = "default_tabs")]
+    pub tabs: bool,
 }
 impl UiConfig {
     fn is_default(&self) -> bool {
@@ -115,10 +118,13 @@ impl UiConfig {
 }
 impl Default for UiConfig {
     fn default() -> Self {
-        Self { menu_bar: default_menu_bar() }
+        Self { menu_bar: default_menu_bar(), tabs: default_tabs() }
     }
 }
 fn default_menu_bar() -> bool {
+    true
+}
+fn default_tabs() -> bool {
     true
 }
 /// How the rendered note draws its content (`[content]` in the config file).

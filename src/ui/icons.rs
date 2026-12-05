@@ -39,6 +39,31 @@ pub const SETTINGS: &str = "\u{f013}";
 pub const THEMES: &str = "\u{f03d8}";
 pub const SEARCH: &str = "\u{f002}";
 
+/// Tab bar: Powerline "extra" left / right half circles (the rounded ends of a tab), Font Awesome circle (an
+/// unsaved document), Material close, Font Awesome thumbtack (a pinned tab) and caret-left / caret-right (tabs
+/// scrolled out of view). Each was checked against kitty's bundled SymbolsNerdFontMono with fontTools: present, and
+/// one cell (2048 units) wide.
+pub const TAB_CAP_LEFT: &str = "\u{e0b6}";
+pub const TAB_CAP_RIGHT: &str = "\u{e0b4}";
+pub const TAB_MODIFIED: &str = "\u{f111}";
+pub const TAB_CLOSE: &str = "\u{f0156}";
+pub const TAB_PIN: &str = "\u{f08d}";
+pub const TAB_SCROLL_LEFT: &str = "\u{f0d9}";
+pub const TAB_SCROLL_RIGHT: &str = "\u{f0da}";
+
+/// The icon of a document kind and the theme colour it is drawn in (the file tree and the tab bar share it).
+pub fn kind_icon(kind: Option<crate::vault::VaultFileKind>, theme: &crate::config::Theme) -> (&'static str, ratatui::style::Color) {
+    use crate::vault::VaultFileKind as K;
+    match kind {
+        Some(K::Base) => (BASE, theme.info),
+        Some(K::Canvas) => (CANVAS, theme.secondary),
+        Some(K::Design) => (DESIGN, theme.warning),
+        Some(K::Word) => (WORD, theme.info),
+        Some(K::Sheet) => (SHEET, theme.success),
+        Some(K::Markdown) | None => (NOTE, theme.primary),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -46,7 +71,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_one_cell_wide() {
-        for icon in [CHEVRON_CLOSED, CHEVRON_OPEN, FOLDER, FOLDER_OPEN, NOTE, CANVAS, BASE, WORD, SHEET, DESIGN, NEW_FOLDER, NEW_FILE, NEW_DESIGN, SIDEBAR_COLLAPSE, SIDEBAR_EXPAND, CARET_DOWN, CHECK, SETTINGS, THEMES, SEARCH] {
+        for icon in [CHEVRON_CLOSED, CHEVRON_OPEN, FOLDER, FOLDER_OPEN, NOTE, CANVAS, BASE, WORD, SHEET, DESIGN, NEW_FOLDER, NEW_FILE, NEW_DESIGN, SIDEBAR_COLLAPSE, SIDEBAR_EXPAND, CARET_DOWN, CHECK, SETTINGS, THEMES, SEARCH, TAB_CAP_LEFT, TAB_CAP_RIGHT, TAB_MODIFIED, TAB_CLOSE, TAB_PIN, TAB_SCROLL_LEFT, TAB_SCROLL_RIGHT] {
             assert_eq!(icon.width(), 1, "{icon:?}");
         }
     }

@@ -43,6 +43,8 @@ pub enum ContextTarget {
     Annotatable { inner: Box<ContextTarget>, can_highlight: bool, annotation: Option<AnnotationFacts> },
     /// The colour choices: for a new highlight of the selection (`annotation` `None`) or to recolour one.
     HighlightColors { annotation: Option<AnnotationRef> },
+    /// A tab of the tab bar. The flags say which of the close items would do anything.
+    Tab { index: usize, pinned: bool, can_close: bool, can_close_others: bool, can_close_right: bool },
 }
 
 /// What the menu needs to know about the highlight under the pointer.
@@ -102,6 +104,14 @@ pub enum ContextAction {
     CopyComment,
     /// One of the colour choices.
     PickColor(HighlightColor),
+    TabClose,
+    TabCloseOthers,
+    TabCloseRight,
+    /// Pin an unpinned tab, unpin a pinned one.
+    TabTogglePin,
+    TabCopyPath,
+    /// Select the tab's file in the file tree.
+    TabReveal,
 }
 
 /// One row of a context menu.
@@ -229,6 +239,20 @@ pub fn context_items(target: &ContextTarget) -> Vec<ContextItem> {
         ContextTarget::Annotatable { inner, can_highlight, annotation } => {
             let mut items = annotation_items(*can_highlight, *annotation);
             items.extend(context_items(inner));
+            items
+        }
+        ContextTarget::Tab { pinned, can_close, can_close_others, can_close_right, .. } => {
+            let mut items = Vec::new();
+            if *can_close {
+                items.push(item(A::TabClose, "Close"));
+            }
+            if *can_close_others {
+                items.push(item(A::TabCloseOthers, "Close Others"));
+            }
+            if *can_close_right {
+                items.push(item(A::TabCloseRight, "Close to the Right"));
+            }
+            items.extend([item(A::TabTogglePin, if *pinned { "Unpin" } else { "Pin" }), item(A::TabCopyPath, "Copy Path"), item(A::TabReveal, "Reveal in File Tree")]);
             items
         }
         ContextTarget::HighlightColors { .. } => HighlightColor::ALL.into_iter().map(|color| ContextItem { action: A::PickColor(color), label: color.name(), swatch: Some(color) }).collect(),
@@ -451,6 +475,7 @@ impl App {
     pub fn context_target_at(&self, column: u16, row: u16) -> Option<ContextTarget> {
         match self.state.regions.hit(column, row)? {
             Target::SidebarItem(index) => self.sidebar_context_target(*index),
+            Target::Tab(index) | Target::TabClose(index) => self.tab_context_target(*index),
             Target::SidebarBlank if self.editor.mode == Mode::Normal => Some(ContextTarget::SidebarBlank { can_paste: self.can_paste_into(&self.state.config.notes_path()), can_design: self.state.config.general.developer_mode }),
             Target::OutlineItem(index) => self.outline_context_target(*index),
             Target::SheetCell => self.structured.sheet.cell_at(column, row, false).map(|(row, column)| ContextTarget::SheetCells { row, column }),

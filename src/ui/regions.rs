@@ -85,6 +85,14 @@ pub enum Target {
     MenuPopup,
     /// The OK button of the properties dialog.
     PropertiesClose,
+    /// A tab of the tab bar (index into `tabs.tabs`).
+    Tab(usize),
+    /// The close button of a tab, or the pin of a pinned tab.
+    TabClose(usize),
+    /// An arrow of the tab bar that scrolls hidden tabs into view: -1 left, 1 right.
+    TabScroll(i8),
+    /// The tab bar where no tab is.
+    TabBar,
     /// A tool-strip button of the design editor.
     DesignStripButton(crate::app::DesignStripButton),
     /// The design drawing surface.
@@ -127,10 +135,13 @@ impl Target {
             | Self::MenuTitle(_)
             | Self::MenuRow { .. }
             | Self::DesignStripButton(_)
+            | Self::Tab(_)
+            | Self::TabClose(_)
+            | Self::TabScroll(_)
             | Self::PropertiesClose => PointerShape::Pointer,
             Self::DesignCanvas => PointerShape::Crosshair,
             Self::Editor | Self::ContentItem(_) => PointerShape::Text,
-            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::SheetCell | Self::ToolbarDropdown | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::MenuPopup | Self::AnnotationPopover | Self::Backdrop => PointerShape::Default,
+            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::SheetCell | Self::ToolbarDropdown | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::MenuPopup | Self::AnnotationPopover | Self::TabBar | Self::Backdrop => PointerShape::Default,
         }
     }
 }
@@ -289,6 +300,7 @@ pub fn build(app: &mut App, screen: Rect) {
 fn register_all(app: &App, regions: &mut ClickRegions, screen: Rect) {
     let overlay_modal = app.state.dialog != DialogState::None || app.state.show_welcome || app.state.show_changelog || !matches!(app.search.search_picker, SearchPickerState::Closed) || app.state.keybinding_warning.is_some();
     register_base(app, regions);
+    register_tabs(app, regions);
     register_toolbar_dropdown(app, regions);
     let footer_active = app.state.footer.settings_menu.is_some() || (!overlay_modal && !app.canvas_editor_active());
     if app.state.footer.settings_menu.is_some() {
@@ -343,6 +355,27 @@ fn register_menu_bar(app: &App, regions: &mut ClickRegions, screen: Rect, overla
         for (row, rect) in &level.rects {
             regions.register(*rect, Target::MenuRow { level: depth, row: *row });
         }
+    }
+}
+
+/// The tab bar: the row, each visible tab, its button and the scroll arrows.
+fn register_tabs(app: &App, regions: &mut ClickRegions) {
+    let tabs = &app.state.tabs;
+    if tabs.bar.width == 0 {
+        return;
+    }
+    regions.register(tabs.bar, Target::TabBar);
+    for hit in &tabs.hits {
+        regions.register(hit.rect, Target::Tab(hit.index));
+        if let Some(close) = hit.close {
+            regions.register(close, Target::TabClose(hit.index));
+        }
+    }
+    if let Some(rect) = tabs.scroll_left {
+        regions.register(rect, Target::TabScroll(-1));
+    }
+    if let Some(rect) = tabs.scroll_right {
+        regions.register(rect, Target::TabScroll(1));
     }
 }
 

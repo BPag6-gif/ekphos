@@ -21,6 +21,9 @@ mod context_menu;
 mod menu_bar;
 #[cfg(test)]
 mod menu_bar_tests;
+mod tabs;
+#[cfg(test)]
+mod tabs_tests;
 mod design;
 mod diagram;
 mod dialogs;
@@ -52,6 +55,7 @@ use annotations::*;
 use commands::*;
 use context_menu::*;
 use menu_bar::*;
+use tabs::*;
 pub use commands::app_command_available;
 use design::*;
 use diagram::*;

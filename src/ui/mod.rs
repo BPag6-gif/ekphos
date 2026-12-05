@@ -28,6 +28,7 @@ pub mod scroll;
 mod search_dialog;
 pub mod sidebar;
 mod status_bar;
+pub mod tab_bar;
 mod task_view;
 mod theme_picker;
 mod toast;
@@ -35,7 +36,7 @@ pub mod toolbar;
 mod wiki_autocomplete;
 
 use ratatui::{
-    layout::{Constraint, Direction, Layout},
+    layout::{Constraint, Direction, Layout, Rect},
     style::Style,
     widgets::{Block, Widget},
     Frame,
@@ -43,6 +44,9 @@ use ratatui::{
 
 use crate::app::{App, DialogState, Mode, SearchPickerState, WikiAutocompleteState};
 use crate::config::Config;
+/// The content pane is at least this tall for the tab bar to take a row of it.
+const TAB_BAR_MIN_PANE_HEIGHT: u16 = 5;
+
 fn main_layout_constraints(zen_mode: bool, sidebar_collapsed: bool, outline_collapsed: bool, sidebar_width_percent: u16, outline_width_percent: u16) -> [Constraint; 3] {
     let sidebar_constraint = if zen_mode {
         Constraint::Length(0)
@@ -99,7 +103,21 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         .split(f.area());
     let (menu_bar_area, vertical_chunks) = (rows[0], [rows[1], rows[2]]);
     let main_constraints = main_layout_constraints(app.state.zen_mode, app.state.sidebar_collapsed, app.state.outline_collapsed, app.state.config.effective_sidebar_width_percent(), app.state.config.effective_outline_width_percent());
-    let chunks = Layout::default().direction(Direction::Horizontal).constraints(main_constraints).split(vertical_chunks[0]);
+    let mut chunks = Layout::default().direction(Direction::Horizontal).constraints(main_constraints).split(vertical_chunks[0]).to_vec();
+    // The tab bar takes the top row above the content pane; everything below lays out in what is left, so no
+    // pane has to know the bar exists.
+    app.tabs_reconcile();
+    if app.tabs_visible() && chunks[1].height >= TAB_BAR_MIN_PANE_HEIGHT {
+        let pane = chunks[1];
+        let (bar, rest) = (Rect::new(pane.x, pane.y, pane.width, 1), Rect::new(pane.x, pane.y + 1, pane.width, pane.height - 1));
+        chunks[1] = rest;
+        tab_bar::render_tab_bar(f, app, bar);
+    } else {
+        app.state.tabs.hits.clear();
+        app.state.tabs.scroll_left = None;
+        app.state.tabs.scroll_right = None;
+        app.state.tabs.bar = Rect::default();
+    }
     let sidebar_render = render_sidebar(f, SidebarView { theme: &app.state.theme, config: &app.state.config, vault: &app.vault, search: &app.search, focus: app.state.focus, mode: app.editor.mode, minimized: app.is_sidebar_minimized(), toolbar: &app.state.toolbar, toolbar_focus: app.toolbar_keyboard_focus(), toolbar_buttons: app.toolbar_buttons() }, chunks[0]);
     app.sync_design_view();
     let design_view = app.design_loaded();
@@ -247,6 +265,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
     context_menu::render_context_menu(f, app);
     menu_bar::render_menu_dropdowns(f, app);
     regions::build(app, f.area());
+    app.tabs_save();
 }
 
 #[cfg(test)]
@@ -330,7 +349,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 2_562_824_327_602_342_108);
+        assert_eq!(fixture.hash(100, 30), 7_748_127_843_142_990_005);
     }
 
     #[test]
@@ -343,14 +362,14 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [10_267_138_447_620_064_174, 17_551_369_048_252_699_811, 2_562_824_327_602_342_108, 4_990_618_961_825_467_303]);
+        assert_eq!(actual, [18_392_379_703_680_117_920, 620_952_947_572_278_202, 7_748_127_843_142_990_005, 9_707_646_880_135_007_926]);
     }
 
     #[test]
     fn golden_edit_view_80x24() {
         let mut fixture = GoldenApp::new();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 7_826_417_669_891_620_484);
+        assert_eq!(fixture.hash(80, 24), 12_810_759_591_498_044_669);
     }
 
     #[test]
@@ -595,14 +614,14 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 8_763_632_131_888_914_710);
+        assert_eq!(fixture.hash(100, 30), 11_916_702_678_089_341_183);
     }
 
     #[test]
     fn golden_edit_view_flat_80x24() {
         let mut fixture = flat_fixture();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 41_230_761_859_921_584);
+        assert_eq!(fixture.hash(80, 24), 2_306_303_476_794_481_045);
     }
 
     #[test]
@@ -616,7 +635,8 @@ mod tests {
         assert_eq!(buffer[(sidebar.x, sidebar.y)].symbol(), "▌");
         assert_eq!(buffer[(sidebar.x, sidebar.y + sidebar.height - 1)].symbol(), "▌");
         assert_ne!(buffer[(content.x.saturating_sub(1), content.y)].symbol(), "▌");
-        assert_eq!(content.y, sidebar.y + 1);
+        // The tab bar takes the row above the content pane.
+        assert_eq!(content.y, sidebar.y + 2);
         fixture.app.enter_edit_mode();
         let buffer = draw(&mut fixture, 100, 30);
         let editor = fixture.app.editor.editor_area;
@@ -789,7 +809,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 13_142_631_952_306_416_180);
+        assert_eq!(fixture.hash(100, 36), 9_158_378_531_045_441_831);
     }
 
     #[test]
@@ -1285,7 +1305,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 11_374_641_139_040_327_325);
+        assert_eq!(fixture.hash(100, 30), 17_727_822_460_064_456_810);
     }
 
     #[test]
@@ -1293,7 +1313,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 144_106_721_031_358_640);
+        assert_eq!(fixture.hash(72, 22), 6_447_206_981_615_285_909);
     }
 
     #[test]

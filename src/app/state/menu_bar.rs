@@ -61,6 +61,8 @@ pub enum MenuAction {
     SetTheme(usize),
     NextNote,
     PreviousNote,
+    /// Select open tab `n` (an entry of the Go menu's Open Tabs list).
+    GoToTab(usize),
     GoToHeading,
     NextHighlight,
     PreviousHighlight,
@@ -87,6 +89,8 @@ pub enum Submenu {
     EditingModes,
     Themes,
     Recent,
+    /// The open tabs, the active one ticked.
+    Tabs,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -341,6 +345,28 @@ fn can_go_forward(app: &App) -> bool {
     normal(app) && app.can_navigate_forward()
 }
 
+/// A tab command can run here (in the editor too: the tab keys work there).
+fn tab_command(command: AppCommand) -> fn(&App) -> bool {
+    match command {
+        AppCommand::CloseTab => |app| crate::event::app_command_available(app, AppCommand::CloseTab) && view_or_edit(app),
+        AppCommand::NextTab => |app| crate::event::app_command_available(app, AppCommand::NextTab) && view_or_edit(app),
+        AppCommand::PreviousTab => |app| crate::event::app_command_available(app, AppCommand::PreviousTab) && view_or_edit(app),
+        _ => |app| crate::event::app_command_available(app, AppCommand::ReopenTab) && view_or_edit(app),
+    }
+}
+
+fn tabs_on(app: &App) -> bool {
+    app.tabs_enabled()
+}
+
+fn has_tabs(app: &App) -> bool {
+    app.tabs_enabled() && !app.state.tabs.tabs.is_empty()
+}
+
+fn active_tab_pinned(app: &App) -> bool {
+    app.state.tabs.tabs.get(app.state.tabs.active).is_some_and(|tab| tab.pinned)
+}
+
 fn has_notes(app: &App) -> bool {
     normal(app) && app.vault.sidebar_items.iter().any(|item| matches!(item.kind, SidebarItemKind::Note { .. }))
 }
@@ -420,6 +446,7 @@ const FILE_MENU: &[Entry] = &[
     Entry::Item(Item::submenu("Open Recent", 'r', Submenu::Recent).enabled(has_recent)),
     Entry::Separator,
     Entry::Item(Item::run("Save", 's', MenuAction::Save).enabled(can_save).hint(Hint::Dynamic(save_hint))),
+    Entry::Item(Item::command("Close Tab", 'c', AppCommand::CloseTab).enabled(close_tab_enabled).visible(tabs_on)),
     Entry::Separator,
     Entry::Item(Item::command("Rename", 'a', AppCommand::RenameItem).enabled(can_rename)),
     Entry::Item(Item::command("Move (cut)", 'm', AppCommand::CutItem).enabled(can_move)),
@@ -458,6 +485,7 @@ const VIEW_MENU: &[Entry] = &[
     Entry::Item(Item::command("Outline", 'o', AppCommand::ToggleOutline).checked(outline_shown).enabled(view_or_edit)),
     Entry::Item(Item::command("Highlights List", 'h', AppCommand::ToggleAnnotations).checked(|app| app.annotation_list_shown()).enabled(annotation_list_available)),
     Entry::Item(Item::command("Zen Mode", 'z', AppCommand::ToggleZen).checked(zen_on)),
+    Entry::Item(Item::command("Pin Tab", 'i', AppCommand::PinTab).checked(active_tab_pinned).enabled(has_tabs).visible(tabs_on)),
     Entry::Separator,
     Entry::Item(Item::command("Frontmatter", 'r', AppCommand::ToggleFrontmatter).checked(frontmatter_shown).enabled(viewing_note)),
     Entry::Item(Item::command("Floating Cursor", 'c', AppCommand::ToggleFloatingCursor).checked(floating_cursor_on).enabled(viewing_note)),
@@ -474,9 +502,30 @@ fn edit_hint(app: &App) -> Option<String> {
     app.state.keymap.primary_binding_label(AppCommand::EditNote)
 }
 
+fn next_tab_enabled(app: &App) -> bool {
+    tab_command(AppCommand::NextTab)(app)
+}
+
+fn previous_tab_enabled(app: &App) -> bool {
+    tab_command(AppCommand::PreviousTab)(app)
+}
+
+fn reopen_tab_enabled(app: &App) -> bool {
+    tab_command(AppCommand::ReopenTab)(app)
+}
+
+fn close_tab_enabled(app: &App) -> bool {
+    tab_command(AppCommand::CloseTab)(app)
+}
+
 const GO_MENU: &[Entry] = &[
     Entry::Item(Item::command("Back", 'b', AppCommand::HistoryBack).enabled(can_go_back)),
     Entry::Item(Item::command("Forward", 'f', AppCommand::HistoryForward).enabled(can_go_forward)),
+    Entry::Separator,
+    Entry::Item(Item::command("Next Tab", 'x', AppCommand::NextTab).enabled(next_tab_enabled).visible(tabs_on)),
+    Entry::Item(Item::command("Previous Tab", 'e', AppCommand::PreviousTab).enabled(previous_tab_enabled).visible(tabs_on)),
+    Entry::Item(Item::command("Reopen Closed Tab", 'c', AppCommand::ReopenTab).enabled(reopen_tab_enabled).visible(tabs_on)),
+    Entry::Item(Item::submenu("Open Tabs", 'o', Submenu::Tabs).enabled(has_tabs).visible(tabs_on)),
     Entry::Separator,
     Entry::Item(Item::run("Next Note", 'n', MenuAction::NextNote).enabled(has_notes).hint(Hint::None)),
     Entry::Item(Item::run("Previous Note", 'p', MenuAction::PreviousNote).enabled(has_notes).hint(Hint::None)),
@@ -688,6 +737,7 @@ impl App {
             Submenu::Options => SETTINGS_ENTRIES.iter().enumerate().filter(|(_, entry)| entry.label != LIVE_EDITOR_LABEL).map(|(index, entry)| plain(entry.label.to_string(), entry.label.chars().next(), MenuAction::ToggleSetting(index), true, Some((entry.checked)(self)), None)).collect(),
             Submenu::EditingModes => [EditingMode::Standard, EditingMode::Vim, EditingMode::Helix].into_iter().map(|mode| plain(mode.display_name().to_string(), mode.display_name().chars().next(), MenuAction::SetEditingMode(mode), true, Some(self.state.config.editor.mode == mode), None)).collect(),
             Submenu::Themes => theme_names(&self.dependencies.config_dir).into_iter().enumerate().map(|(index, name)| plain(name.clone(), None, MenuAction::SetTheme(index), true, Some(name == self.state.config.theme), None)).collect(),
+            Submenu::Tabs => (0..self.state.tabs.tabs.len()).map(|index| plain(self.tab_title(index), None, MenuAction::GoToTab(index), true, Some(index == self.state.tabs.active), None)).collect(),
             Submenu::Recent => {
                 let recent = recent_roots(&self.state.config);
                 if recent.is_empty() {

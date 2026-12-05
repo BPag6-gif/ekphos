@@ -42,6 +42,23 @@ impl App {
         self.editor.set_annotation_colors(crate::editor::AnnotationColors::from_theme(&self.state.theme));
     }
 
+    /// The outline of the text in the editor: its level 1 to 3 headings.
+    pub(crate) fn rebuild_editor_outline(&mut self) {
+        self.document.outline.clear();
+        for source_line in 0..self.editor.line_count() {
+            let Some(line) = self.editor.line(source_line) else {
+                continue;
+            };
+            let Some(heading) = crate::core::markdown::heading(line).filter(|heading| heading.level <= 3 && line[heading.level..].starts_with(' ')) else {
+                continue;
+            };
+            self.document.outline.push(OutlineItem { level: heading.level as u8, source_line: source_line as u32, line: source_line });
+        }
+        if !self.document.outline.is_empty() {
+            self.document.outline_state.select(Some(0));
+        }
+    }
+
     pub fn enter_edit_mode(&mut self) {
         if self.refuse_if_read_only() {
             return;
@@ -82,18 +99,7 @@ impl App {
                 self.editor.helix_begin();
             }
             self.editor.set_cursor_shape(if self.state.config.editor.mode == EditingMode::Standard { CursorShape::Bar } else { CursorShape::Block });
-            for source_line in 0..self.editor.line_count() {
-                let Some(line) = self.editor.line(source_line) else {
-                    continue;
-                };
-                let Some(heading) = crate::core::markdown::heading(line).filter(|heading| heading.level <= 3 && line[heading.level..].starts_with(' ')) else {
-                    continue;
-                };
-                self.document.outline.push(OutlineItem { level: heading.level as u8, source_line: source_line as u32, line: source_line });
-            }
-            if !self.document.outline.is_empty() {
-                self.document.outline_state.select(Some(0));
-            }
+            self.rebuild_editor_outline();
             let view_height = self.editor.editor_view_height.max(10);
             let editor_scroll = if self.document.frontmatter_hidden && content_start_line > 0 && self.document.content_scroll_offset <= 1 {
                 if target_row < view_height {

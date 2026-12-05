@@ -97,14 +97,8 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
                 }
                 SidebarItemKind::Note { note_id } => {
                     let note = view.vault.notes.iter().find(|note| note.id == *note_id);
-                    let (icon, icon_color) = match note.map(|note| note.kind) {
-                        Some(crate::vault::VaultFileKind::Base) => (icons::BASE.to_string(), Some(theme.info)),
-                        Some(crate::vault::VaultFileKind::Canvas) => (icons::CANVAS.to_string(), Some(theme.secondary)),
-                        Some(crate::vault::VaultFileKind::Design) => (icons::DESIGN.to_string(), Some(theme.warning)),
-                        Some(crate::vault::VaultFileKind::Word) => (icons::WORD.to_string(), Some(theme.info)),
-                        Some(crate::vault::VaultFileKind::Sheet) => (icons::SHEET.to_string(), Some(theme.success)),
-                        Some(crate::vault::VaultFileKind::Markdown) | None => (icons::NOTE.to_string(), Some(theme.primary)),
-                    };
+                    let (icon, icon_color) = icons::kind_icon(note.map(|note| note.kind), theme);
+                    let icon_color = Some(icon_color);
                     let icon = format!("{icon} ");
                     let is_match = is_searching && view.vault.notes.iter().position(|note| note.id == *note_id).is_some_and(|index| view.search.search_matched_notes.contains(&index));
                     let style = if is_selected {

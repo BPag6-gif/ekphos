@@ -220,6 +220,10 @@ impl App {
         if self.document.active_note_id == Some(note_id) && self.document.active_document.is_some() && self.document.active_fingerprint == self.vault.fingerprint(note_id) && self.vault.validate(note_id).is_ok() {
             return true;
         }
+        if self.document.active_note_id.is_some_and(|open| open != note_id) {
+            // The open document is about to be replaced: its tab remembers how it was left.
+            self.tabs_capture_outgoing();
+        }
         let request_generation = self.document.document_generation.wrapping_add(1);
         self.document.document_generation = request_generation;
         let body = match self.vault.body_cache.take_or_load(&self.vault.inner, note_id) {
@@ -700,6 +704,7 @@ impl App {
             self.state.dialog_error = Some(format!("Failed to update wiki links: {error}{}", rollback.unwrap_or_default()));
             return false;
         }
+        self.tabs_path_renamed(&old_path, &new_file_path);
         self.load_notes_from_dir();
         let new_name_owned = new_name.to_string();
         for (idx, item) in self.vault.sidebar_items.iter().enumerate() {

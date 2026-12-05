@@ -9,6 +9,12 @@ fn track_editor_hover(app: &mut App, mouse: crossterm::event::MouseEvent) {
 }
 
 pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEvent) {
+    handle_mouse_event_inner(app, mouse);
+    app.tabs_reconcile();
+    app.tabs_save();
+}
+
+fn handle_mouse_event_inner(app: &mut App, mouse: crossterm::event::MouseEvent) {
     app.state.keymap.reset_pending();
     // Hit-testing reads the regions registered for the last frame; refresh them from the current state first, so
     // events that arrive in one batch (before the next frame) see dialogs and menus opened or closed by the
@@ -16,6 +22,9 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
     ui::regions::build(app, app.state.screen_area);
     track_editor_hover(app, mouse);
     if handle_menu_bar_mouse(app, mouse) {
+        return;
+    }
+    if handle_tab_bar_mouse(app, mouse) {
         return;
     }
     if matches!(mouse.kind, MouseEventKind::Down(_)) {
@@ -173,7 +182,7 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                     Some(Target::SidebarItem(index)) => {
                         app.vault.selected_sidebar_index = index;
                         app.state.focus = Focus::Sidebar;
-                        execute_app_command(app, AppCommand::Activate);
+                        open_sidebar_row(app, index, mouse.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER));
                     }
                     Some(Target::OutlineItem(index)) => {
                         app.document.outline_state.select(Some(index));
@@ -202,6 +211,14 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                     activate_content_hit(app, hit);
                 }
             }
+            MouseEventKind::Down(MouseButton::Middle) => {
+                // A middle-click on a file in the tree opens it in a tab of its own.
+                if let Some(Target::SidebarItem(index)) = app.state.regions.hit(mouse_x, mouse_y).cloned() {
+                    app.vault.selected_sidebar_index = index;
+                    app.state.focus = Focus::Sidebar;
+                    open_sidebar_row(app, index, true);
+                }
+            }
             MouseEventKind::Down(MouseButton::Right) => {
                 open_context_menu_at_pointer(app, mouse_x, mouse_y);
             }
@@ -213,6 +230,21 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
             }
             _ => {}
         }
+    }
+}
+
+/// Open sidebar row `index` as a click does. A note opens in the current preview tab, or in a tab of its own with
+/// `new_tab` (middle-click, Ctrl- or Cmd-click); a second click within a moment keeps the tab for good.
+fn open_sidebar_row(app: &mut App, index: usize, new_tab: bool) {
+    let is_note = matches!(app.vault.sidebar_items.get(index).map(|item| &item.kind), Some(SidebarItemKind::Note { .. }));
+    let double = app.state.tabs.last_tree_click.is_some_and(|(at, previous)| previous == index && at.elapsed() < std::time::Duration::from_millis(400));
+    app.state.tabs.last_tree_click = Some((std::time::Instant::now(), index));
+    app.state.tabs.new_tab_requested = new_tab && is_note;
+    execute_app_command(app, AppCommand::Activate);
+    app.tabs_reconcile();
+    app.state.tabs.new_tab_requested = false;
+    if double && is_note {
+        app.tab_make_permanent(app.state.tabs.active);
     }
 }
 

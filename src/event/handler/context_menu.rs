@@ -67,7 +67,7 @@ fn prepare_target(app: &mut App, target: &ContextTarget) {
                 app.sheet_jump(*row, *column, false);
             }
         }
-        ContextTarget::Editor { .. } | ContextTarget::HighlightColors { .. } => {}
+        ContextTarget::Editor { .. } | ContextTarget::HighlightColors { .. } | ContextTarget::Tab { .. } => {}
     }
 }
 
@@ -174,6 +174,23 @@ fn selected_sidebar_row(target: &ContextTarget) -> Option<usize> {
     }
 }
 
+/// Run a tab context-menu item on tab `index`.
+fn run_tab_action(app: &mut App, index: usize, action: ContextAction) {
+    use ContextAction as A;
+    match action {
+        A::TabClose => {
+            app.tab_close(index);
+        }
+        A::TabCloseOthers => app.tab_close_others(index),
+        A::TabCloseRight => app.tab_close_right(index),
+        A::TabTogglePin => app.tab_toggle_pin(index),
+        A::TabCopyPath => app.tab_copy_path(index),
+        A::TabReveal => app.tab_reveal_in_tree(index),
+        _ => {}
+    }
+    update_cursor_style(app);
+}
+
 /// Run `action` against `target`.
 pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: ContextAction) {
     use ContextAction as A;
@@ -185,6 +202,10 @@ pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: C
         } else {
             run_context_action(app, *inner, action);
         }
+        return;
+    }
+    if let ContextTarget::Tab { index, .. } = target {
+        run_tab_action(app, index, action);
         return;
     }
     if let ContextTarget::HighlightColors { annotation } = target {
@@ -369,6 +390,7 @@ pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: C
         }
         A::EditorCut | A::EditorCopy | A::EditorPaste | A::EditorSelectAll => run_editor_action(app, action),
         A::CopySelection | A::Highlight | A::HighlightColor | A::HighlightAndComment | A::EditComment | A::ChangeColor | A::RemoveHighlight | A::CopyComment | A::PickColor(_) => {}
+        A::TabClose | A::TabCloseOthers | A::TabCloseRight | A::TabTogglePin | A::TabCopyPath | A::TabReveal => {}
     }
 }
 

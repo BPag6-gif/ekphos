@@ -29,8 +29,16 @@ fn apply_text_dialog_key(input: &mut String, error: &mut Option<String>, key: cr
     }
 }
 
-/// Returns true if the app should quit.
+/// Returns true if the app should quit. Afterwards the tab list is brought in step with whatever document the key
+/// left open.
 pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -> io::Result<bool> {
+    let quit = handle_key_event_inner(app, key);
+    app.tabs_reconcile();
+    app.tabs_save();
+    quit
+}
+
+fn handle_key_event_inner(app: &mut App, key: crossterm::event::KeyEvent) -> io::Result<bool> {
     if app.state.keybinding_warning.is_some() {
         handle_keybinding_warning(app, key);
         return Ok(false);
@@ -117,7 +125,8 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         DialogState::UnsavedChanges => {
             app.state.keymap.reset_pending();
             handle_unsaved_changes_dialog(app, key);
-            return Ok(false);
+            // A quit that waited for the answer goes ahead once nothing is unsaved.
+            return Ok(std::mem::take(&mut app.state.menu_bar.quit_requested));
         }
         DialogState::CreateWikiNote => {
             app.state.keymap.reset_pending();
@@ -402,6 +411,7 @@ pub(super) fn handle_unsaved_changes_dialog(app: &mut App, key: crossterm::event
                 app.editor.vim.mode = VimMode::Normal;
                 update_cursor_style(app);
                 app.state.dialog = DialogState::None;
+                app.tabs_resume_pending(true);
             }
         }
         KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('n') | KeyCode::Char('N') => {
@@ -409,9 +419,11 @@ pub(super) fn handle_unsaved_changes_dialog(app: &mut App, key: crossterm::event
             app.editor.vim.mode = VimMode::Normal;
             update_cursor_style(app);
             app.state.dialog = DialogState::None;
+            app.tabs_resume_pending(true);
         }
         KeyCode::Esc => {
             app.state.dialog = DialogState::None;
+            app.tabs_resume_pending(false);
         }
         _ => {}
     }

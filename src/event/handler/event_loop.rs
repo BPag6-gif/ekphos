@@ -156,6 +156,7 @@ pub(super) fn process_events(_terminal: &mut Terminal<CrosstermBackend<Box<dyn i
             // No mouse events arrive once the pointer leaves the window, so drop the hover-line tint here.
             Event::FocusLost => {
                 app.editor.set_hover_row(None);
+                app.state.tabs.hover = None;
             }
             Event::Paste(text) => handle_paste_event(app, text),
             Event::Resize(_, _) => {}

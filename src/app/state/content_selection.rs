@@ -92,7 +92,7 @@ fn word_bounds(line: &str, col: usize) -> (usize, usize) {
 }
 
 impl App {
-    fn live_content_selection(&self) -> Option<ContentSelection> {
+    pub(crate) fn live_content_selection(&self) -> Option<ContentSelection> {
         self.document.content_selection.filter(|selection| selection.generation == self.document.document_generation)
     }
 
