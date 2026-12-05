@@ -878,6 +878,12 @@ impl EditorSession {
         self.live = Default::default();
     }
 
+    /// Take the editor out (buffer, undo history, cursor), leaving `blank` in its place.
+    pub(crate) fn take_inner(&mut self, blank: Editor) -> Editor {
+        self.live = Default::default();
+        std::mem::replace(&mut self.inner, blank)
+    }
+
     pub fn sync_scroll_offset(&mut self) {
         self.inner.set_scroll_offset(self.editor_scroll_top);
         self.editor_scroll_top = self.inner.scroll_offset();
@@ -1108,6 +1114,8 @@ pub struct UiState {
     pub context_menu: Option<ContextMenu>,
     /// The menu bar's open menu and geometry.
     pub menu_bar: MenuBarState,
+    /// The open documents (tabs above the content pane), their geometry and drag state.
+    pub tabs: TabsState,
     /// The open Properties dialog.
     pub properties: Option<Properties>,
     /// The area of the last frame.

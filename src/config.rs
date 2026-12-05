@@ -110,6 +110,9 @@ pub struct UiConfig {
     /// How the file tree draws its rows and how the theme's colour roles are shared out (`tree_style`).
     #[serde(default)]
     pub tree_style: TreeStyle,
+    /// Show the document tab bar above the content pane. Off restores the single-document layout.
+    #[serde(default = "default_tabs")]
+    pub tabs: bool,
 }
 /// The look of the file tree and of the theme's colour roles (`tree_style` under `[ui]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -129,10 +132,13 @@ impl UiConfig {
 }
 impl Default for UiConfig {
     fn default() -> Self {
-        Self { menu_bar: default_menu_bar(), tree_style: TreeStyle::default() }
+        Self { menu_bar: default_menu_bar(), tree_style: TreeStyle::default(), tabs: default_tabs() }
     }
 }
 fn default_menu_bar() -> bool {
+    true
+}
+fn default_tabs() -> bool {
     true
 }
 /// How the rendered note draws its content (`[content]` in the config file).

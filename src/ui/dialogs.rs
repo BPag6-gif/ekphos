@@ -46,6 +46,16 @@ struct HelpSection {
 
 const HELP_SECTIONS: &[HelpSection] = &[
     HelpSection {
+        title: "Tabs",
+        entries: &[
+            HelpEntry { commands: &[AppCommand::NextTab, AppCommand::PreviousTab], description: "Next / previous tab" },
+            HelpEntry { commands: &[AppCommand::GoToTab1, AppCommand::GoToTab9], description: "First / last tab (tabs 2 to 8 follow the same pattern)" },
+            HelpEntry { commands: &[AppCommand::CloseTab], description: "Close tab" },
+            HelpEntry { commands: &[AppCommand::ReopenTab], description: "Reopen closed tab" },
+            HelpEntry { commands: &[AppCommand::PinTab], description: "Pin / unpin tab" },
+        ],
+    },
+    HelpSection {
         title: "Global",
         entries: &[
             HelpEntry { commands: &[AppCommand::ShowHelp], description: "Show help" },
@@ -471,7 +481,14 @@ pub fn render_unsaved_changes_dialog(f: &mut Frame, app: &App) {
     f.render_widget(Clear, dialog_area);
     let content = vec![
         Line::from(""),
-        Line::from(Span::styled("Save changes before returning to preview?", Style::default().fg(theme.warning).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled(
+            match app.state.tabs.pending {
+                Some(crate::app::PendingTabAction::Close(_)) => "Save changes before closing this tab?",
+                Some(crate::app::PendingTabAction::Quit) => "Save changes before quitting?",
+                None => "Save changes before returning to preview?",
+            },
+            Style::default().fg(theme.warning).add_modifier(Modifier::BOLD),
+        )),
         Line::from(""),
         Line::from(Span::styled("Choose an action for your changes.", Style::default().fg(theme.foreground))),
         Line::from(""),
@@ -903,7 +920,8 @@ mod tests {
     #[test]
     fn help_dialog_lists_every_app_command_once() {
         let mut listed = HELP_SECTIONS.iter().flat_map(|section| section.entries).flat_map(|entry| entry.commands.iter().copied()).collect::<Vec<_>>();
-        let mut expected = AppCommand::ALL.to_vec();
+        // Tabs 2 to 8 share the help line of tabs 1 and 9.
+        let mut expected = AppCommand::ALL.iter().copied().filter(|command| !matches!(command.tab_index(), Some(1..=7))).collect::<Vec<_>>();
         listed.sort_unstable();
         expected.sort_unstable();
         assert_eq!(listed, expected, "help sections must contain every registered app command exactly once");

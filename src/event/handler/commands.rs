@@ -328,8 +328,15 @@ pub fn app_command_available(app: &App, command: AppCommand) -> bool {
     if in_sheet && matches!(command, AppCommand::ToggleFloatingCursor | AppCommand::ToggleFrontmatter | AppCommand::ToggleFold | AppCommand::FoldAll | AppCommand::UnfoldAll | AppCommand::ContentAction | AppCommand::HighlightSelection | AppCommand::CommentSelection | AppCommand::ToggleAnnotations) {
         return false;
     }
+    let tabs = &app.state.tabs;
     match command {
         AppCommand::InsertTask | AppCommand::ToggleEditorFold | AppCommand::EditorHighlightSelection | AppCommand::EditorCommentSelection => false,
+        AppCommand::NextTab | AppCommand::PreviousTab | AppCommand::CloseTab => app.tabs_enabled() && tabs.tabs.len() > 1,
+        AppCommand::ReopenTab => app.tabs_enabled() && !tabs.closed.is_empty(),
+        AppCommand::PinTab => app.tabs_enabled() && !tabs.tabs.is_empty(),
+        AppCommand::GoToTab1 | AppCommand::GoToTab2 | AppCommand::GoToTab3 | AppCommand::GoToTab4 | AppCommand::GoToTab5 | AppCommand::GoToTab6 | AppCommand::GoToTab7 | AppCommand::GoToTab8 | AppCommand::GoToTab9 => {
+            app.tabs_enabled() && command.tab_index().is_some_and(|n| n < tabs.tabs.len() || (n == 8 && !tabs.tabs.is_empty()))
+        }
         AppCommand::HighlightSelection | AppCommand::CommentSelection => app.state.focus == Focus::Content && app.annotations_available(),
         AppCommand::ToggleAnnotations => app.annotations_available(),
         // In a Markdown note, undo/redo step through highlight changes made in the rendered note.
@@ -355,7 +362,9 @@ pub fn app_command_available(app: &App, command: AppCommand) -> bool {
 /// Executes a resolved main-view command. Returns true when the app should quit.
 pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
     match command {
-        AppCommand::Quit => return true,
+        // A tab with unsaved changes asks first; the dialog's answer finishes the quit.
+        AppCommand::Quit => return !app.tabs_guard_quit(),
+        AppCommand::NextTab | AppCommand::PreviousTab | AppCommand::CloseTab | AppCommand::ReopenTab | AppCommand::PinTab | AppCommand::GoToTab1 | AppCommand::GoToTab2 | AppCommand::GoToTab3 | AppCommand::GoToTab4 | AppCommand::GoToTab5 | AppCommand::GoToTab6 | AppCommand::GoToTab7 | AppCommand::GoToTab8 | AppCommand::GoToTab9 => run_tab_command(app, command),
         AppCommand::FocusNext => app.toggle_focus(false),
         AppCommand::FocusPrevious => app.toggle_focus(true),
         AppCommand::EditNote => {
@@ -648,4 +657,29 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         AppCommand::InsertTask | AppCommand::ToggleEditorFold | AppCommand::EditorHighlightSelection | AppCommand::EditorCommentSelection => {}
     }
     false
+}
+
+/// Run one of the tab commands (see [`AppCommand::is_tab_command`]).
+pub(super) fn run_tab_command(app: &mut App, command: AppCommand) {
+    match command {
+        AppCommand::NextTab => {
+            app.tab_step(1);
+        }
+        AppCommand::PreviousTab => {
+            app.tab_step(-1);
+        }
+        AppCommand::CloseTab => {
+            app.tab_close_active();
+        }
+        AppCommand::ReopenTab => {
+            app.tab_reopen();
+        }
+        AppCommand::PinTab => app.tab_toggle_pin(app.state.tabs.active),
+        other => {
+            if let Some(n) = other.tab_index() {
+                app.tab_go_to(n);
+            }
+        }
+    }
+    update_cursor_style(app);
 }

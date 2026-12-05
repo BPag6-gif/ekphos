@@ -289,6 +289,10 @@ pub(super) fn run_menu_action(app: &mut App, action: MenuAction) -> bool {
         MenuAction::SetTheme(index) => app.set_theme_at(index),
         MenuAction::NextNote => app.step_note(1),
         MenuAction::PreviousNote => app.step_note(-1),
+        MenuAction::GoToTab(index) => {
+            app.tab_go_to(index);
+            update_cursor_style(app);
+        }
         MenuAction::GoToHeading => app.focus_outline_for_heading(),
         MenuAction::NextHighlight => app.step_highlight(1),
         MenuAction::PreviousHighlight => app.step_highlight(-1),

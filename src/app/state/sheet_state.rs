@@ -78,6 +78,8 @@ pub struct SheetViewState {
     pub drag_moved: bool,
     pub(crate) generation: u64,
     pub(crate) loaded_note: Option<NoteId>,
+    /// The active sheet and cell cursors to put back once the file has been read (a tab coming back).
+    pub(crate) restore: Option<(usize, Vec<SheetCursor>)>,
     /// The file as it was when last read: an unchanged file is not read again.
     loaded_fingerprint: Option<crate::vault::FileFingerprint>,
     sender: Sender<LoadResult>,
@@ -87,7 +89,7 @@ pub struct SheetViewState {
 impl Default for SheetViewState {
     fn default() -> Self {
         let (sender, receiver) = mpsc::channel();
-        Self { workbook: None, loading: false, error: None, active: 0, cursors: Vec::new(), view: SheetGeometry::default(), wheel: WheelQueue::default(), wheel_columns: WheelQueue::default(), drag_from: None, drag_moved: false, generation: 0, loaded_note: None, loaded_fingerprint: None, sender, receiver }
+        Self { workbook: None, loading: false, error: None, active: 0, cursors: Vec::new(), view: SheetGeometry::default(), wheel: WheelQueue::default(), wheel_columns: WheelQueue::default(), drag_from: None, drag_moved: false, generation: 0, loaded_note: None, restore: None, loaded_fingerprint: None, sender, receiver }
     }
 }
 
@@ -98,6 +100,23 @@ impl SheetViewState {
 
     pub fn cursor(&self) -> SheetCursor {
         self.cursors.get(self.active).copied().unwrap_or_default()
+    }
+
+    /// Put back the active sheet and cell cursors of a tab that was left (clamped to what the file holds now).
+    pub(crate) fn apply_restore(&mut self, active: usize, cursors: Vec<SheetCursor>) {
+        let Some(workbook) = self.workbook.clone() else {
+            self.restore = Some((active, cursors));
+            return;
+        };
+        self.cursors.resize(workbook.sheets.len(), SheetCursor::default());
+        for ((slot, saved), data) in self.cursors.iter_mut().zip(cursors).zip(&workbook.sheets) {
+            *slot = saved;
+            slot.row = slot.row.min(data.row_count().saturating_sub(1));
+            slot.column = slot.column.min(data.column_count().saturating_sub(1));
+            slot.top = slot.top.min(slot.row);
+            slot.left = slot.left.min(slot.column);
+        }
+        self.active = active.min(workbook.sheets.len().saturating_sub(1));
     }
 
     pub(crate) fn cursor_mut(&mut self) -> &mut SheetCursor {
@@ -156,6 +175,7 @@ impl App {
             sheet.cursors.clear();
             sheet.view = SheetGeometry::default();
             sheet.drag_from = None;
+            sheet.restore = None;
         }
         sheet.generation = sheet.generation.wrapping_add(1);
         sheet.loaded_note = Some(note_id);
@@ -185,6 +205,9 @@ impl App {
                 }
                 sheet.workbook = Some(Arc::new(workbook));
                 sheet.error = None;
+                if let Some((active, cursors)) = sheet.restore.take() {
+                    sheet.apply_restore(active, cursors);
+                }
             }
             Err(message) => {
                 sheet.workbook = None;

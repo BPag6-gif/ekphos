@@ -126,7 +126,7 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
                 }
                 SidebarItemKind::Note { note_id } => {
                     let note = view.vault.notes.iter().find(|note| note.id == *note_id);
-                    let (icon, icon_color) = note_icon(theme, note.map(|note| note.kind));
+                    let (icon, icon_color) = icons::kind_icon(note.map(|note| note.kind), theme);
                     let (icon, icon_color) = (icon.to_string(), Some(icon_color));
                     let icon = format!("{icon} ");
                     let is_match = is_searching && view.vault.notes.iter().position(|note| note.id == *note_id).is_some_and(|index| view.search.search_matched_notes.contains(&index));
@@ -165,18 +165,6 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
 }
 
 /// Icon and icon colour of a note row by file kind.
-fn note_icon(theme: &Theme, kind: Option<crate::vault::VaultFileKind>) -> (&'static str, ratatui::style::Color) {
-    use crate::vault::VaultFileKind;
-    match kind {
-        Some(VaultFileKind::Base) => (icons::BASE, theme.info),
-        Some(VaultFileKind::Canvas) => (icons::CANVAS, theme.secondary),
-        Some(VaultFileKind::Design) => (icons::DESIGN, theme.warning),
-        Some(VaultFileKind::Word) => (icons::WORD, theme.info),
-        Some(VaultFileKind::Sheet) => (icons::SHEET, theme.success),
-        Some(VaultFileKind::Markdown) | None => (icons::NOTE, theme.primary),
-    }
-}
-
 /// The colours the `eilmeldung` tree style makes its bars from.
 fn tree_palette(view: &SidebarView<'_>) -> TreePalette {
     let theme = view.theme;
@@ -197,7 +185,7 @@ fn eilmeldung_item(view: &SidebarView<'_>, item: &crate::app::SidebarItem, is_cu
         }
         SidebarItemKind::Note { note_id } => {
             let note = view.vault.notes.iter().find(|note| note.id == *note_id);
-            let (icon, icon_color) = note_icon(theme, note.map(|note| note.kind));
+            let (icon, icon_color) = icons::kind_icon(note.map(|note| note.kind), theme);
             let is_match = is_searching && view.vault.notes.iter().position(|note| note.id == *note_id).is_some_and(|index| view.search.search_matched_notes.contains(&index));
             // A search hit takes the highlight colour (eilmeldung's `highlighted`); the open note is bold, like its unread rows.
             let accent = if is_match { theme.warning } else { sidebar_theme.item };

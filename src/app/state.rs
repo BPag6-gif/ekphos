@@ -291,6 +291,7 @@ impl AppBuilder {
                 pointer: crate::pointer::PointerState::default(),
                 context_menu: None,
                 menu_bar: MenuBarState::default(),
+                tabs: TabsState::default(),
                 properties: None,
                 screen_area: Rect::default(),
             },
@@ -303,6 +304,7 @@ impl AppBuilder {
             } else if let Some(last_path) = read_last_opened_note(&app.dependencies.cache_dir) {
                 app.select_note_by_path(&last_path);
             }
+            app.tabs_restore();
         }
         app
     }
@@ -317,6 +319,8 @@ mod context_menu;
 pub use context_menu::*;
 mod menu_bar;
 pub use menu_bar::*;
+mod tabs;
+pub use tabs::*;
 mod design_state;
 pub use design_state::*;
 mod diagrams;

@@ -508,6 +508,7 @@ impl App {
     }
 
     pub fn save_last_opened_note_to_cache(&self) {
+        self.tabs_write();
         if let Some(note) = self.current_note() {
             if let Some(ref path) = note.file_path {
                 save_last_opened_note(&self.dependencies.cache_dir, path);

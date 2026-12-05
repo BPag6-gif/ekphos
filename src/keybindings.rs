@@ -69,10 +69,24 @@ pub enum AppCommand {
     EditorHighlightSelection,
     EditorCommentSelection,
     OpenMenuBar,
+    NextTab,
+    PreviousTab,
+    CloseTab,
+    ReopenTab,
+    PinTab,
+    GoToTab1,
+    GoToTab2,
+    GoToTab3,
+    GoToTab4,
+    GoToTab5,
+    GoToTab6,
+    GoToTab7,
+    GoToTab8,
+    GoToTab9,
 }
 
 impl AppCommand {
-    pub const ALL: [Self; 63] = [
+    pub const ALL: [Self; 77] = [
         Self::Quit,
         Self::FocusNext,
         Self::FocusPrevious,
@@ -136,6 +150,20 @@ impl AppCommand {
         Self::EditorHighlightSelection,
         Self::EditorCommentSelection,
         Self::OpenMenuBar,
+        Self::NextTab,
+        Self::PreviousTab,
+        Self::CloseTab,
+        Self::ReopenTab,
+        Self::PinTab,
+        Self::GoToTab1,
+        Self::GoToTab2,
+        Self::GoToTab3,
+        Self::GoToTab4,
+        Self::GoToTab5,
+        Self::GoToTab6,
+        Self::GoToTab7,
+        Self::GoToTab8,
+        Self::GoToTab9,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -205,7 +233,34 @@ impl AppCommand {
             Self::EditorHighlightSelection => "editor_highlight_selection",
             Self::EditorCommentSelection => "editor_comment_selection",
             Self::OpenMenuBar => "open_menu_bar",
+            Self::NextTab => "next_tab",
+            Self::PreviousTab => "previous_tab",
+            Self::CloseTab => "close_tab",
+            Self::ReopenTab => "reopen_tab",
+            Self::PinTab => "pin_tab",
+            Self::GoToTab1 => "go_to_tab_1",
+            Self::GoToTab2 => "go_to_tab_2",
+            Self::GoToTab3 => "go_to_tab_3",
+            Self::GoToTab4 => "go_to_tab_4",
+            Self::GoToTab5 => "go_to_tab_5",
+            Self::GoToTab6 => "go_to_tab_6",
+            Self::GoToTab7 => "go_to_tab_7",
+            Self::GoToTab8 => "go_to_tab_8",
+            Self::GoToTab9 => "go_to_tab_9",
         }
+    }
+
+    /// The `go to tab n` commands, tab 1 first.
+    pub const GO_TO_TAB: [Self; 9] = [Self::GoToTab1, Self::GoToTab2, Self::GoToTab3, Self::GoToTab4, Self::GoToTab5, Self::GoToTab6, Self::GoToTab7, Self::GoToTab8, Self::GoToTab9];
+
+    /// The 0-based tab a `go to tab n` command selects.
+    pub fn tab_index(self) -> Option<usize> {
+        Self::GO_TO_TAB.iter().position(|command| *command == self)
+    }
+
+    /// Whether this is one of the tab commands (next, previous, close, reopen, pin, go to n).
+    pub fn is_tab_command(self) -> bool {
+        matches!(self, Self::NextTab | Self::PreviousTab | Self::CloseTab | Self::ReopenTab | Self::PinTab) || self.tab_index().is_some()
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
@@ -277,6 +332,20 @@ impl AppCommand {
             Self::EditorHighlightSelection => &["f7"],
             Self::EditorCommentSelection => &["f8"],
             Self::OpenMenuBar => &["f10"],
+            Self::NextTab => &["g t", "ctrl+pagedown"],
+            Self::PreviousTab => &["g shift+t", "ctrl+pageup"],
+            Self::CloseTab => &["ctrl+w", "g x"],
+            Self::ReopenTab => &["ctrl+shift+t", "g r"],
+            Self::PinTab => &["g p"],
+            Self::GoToTab1 => &["alt+1", "g 1"],
+            Self::GoToTab2 => &["alt+2", "g 2"],
+            Self::GoToTab3 => &["alt+3", "g 3"],
+            Self::GoToTab4 => &["alt+4", "g 4"],
+            Self::GoToTab5 => &["alt+5", "g 5"],
+            Self::GoToTab6 => &["alt+6", "g 6"],
+            Self::GoToTab7 => &["alt+7", "g 7"],
+            Self::GoToTab8 => &["alt+8", "g 8"],
+            Self::GoToTab9 => &["alt+9", "g 9"],
         }
     }
 
@@ -638,6 +707,23 @@ mod tests {
     use super::*;
     fn config(entries: &[(&str, &[&str])]) -> KeybindingsConfig {
         KeybindingsConfig(entries.iter().map(|(command, bindings)| ((*command).to_string(), bindings.iter().map(|binding| (*binding).to_string()).collect())).collect())
+    }
+
+    #[test]
+    fn tab_commands_have_defaults_that_clash_with_nothing() {
+        let keymap = Keymap::from_config(&KeybindingsConfig::default()).expect("the defaults are conflict-free");
+        let label = |command| keymap.binding_label(command);
+        assert_eq!(label(AppCommand::NextTab), "g t / Ctrl+PageDown");
+        assert_eq!(label(AppCommand::PreviousTab), "g Shift+t / Ctrl+PageUp");
+        assert_eq!(label(AppCommand::CloseTab), "Ctrl+w / g x");
+        assert_eq!(label(AppCommand::ReopenTab), "Ctrl+Shift+t / g r");
+        assert_eq!(label(AppCommand::PinTab), "g p");
+        assert_eq!(label(AppCommand::GoToTab3), "Alt+3 / g 3");
+        assert_eq!(AppCommand::GoToTab9.tab_index(), Some(8));
+        assert!(AppCommand::ALL.iter().filter(|command| command.is_tab_command()).count() == 14);
+        // The tab commands are read through the main view's keys, so the editor-only context stays free of them.
+        let clash = Keymap::from_config(&config(&[("insert_task", &["g t"])]));
+        assert!(clash.is_ok(), "an editor key may reuse gt");
     }
 
     #[test]

@@ -420,29 +420,7 @@ impl App {
         if note_idx >= self.vault.notes.len() {
             return false;
         }
-        if let Some(note) = self.vault.notes.get(note_idx) {
-            if let Some(ref file_path) = note.file_path {
-                let notes_root = self.state.config.notes_path();
-                let mut current = file_path.parent();
-                let mut needs_rebuild = false;
-                while let Some(parent) = current {
-                    let is_root = parent == notes_root;
-                    let expanded_by_default = is_root;
-                    if !self.vault.folder_states.get(&parent.to_path_buf()).copied().unwrap_or(expanded_by_default) {
-                        self.vault.folder_states.insert(parent.to_path_buf(), true);
-                        needs_rebuild = true;
-                    }
-                    if is_root {
-                        break;
-                    }
-                    current = parent.parent();
-                }
-                if needs_rebuild {
-                    Self::update_tree_expanded_states(&mut self.vault.file_tree, &self.vault.folder_states);
-                    self.rebuild_sidebar_items();
-                }
-            }
-        }
+        self.expand_note_ancestors(note_idx);
         let target_id = self.vault.notes[note_idx].id;
         for (idx, item) in self.vault.sidebar_items.iter().enumerate() {
             if let SidebarItemKind::Note { note_id } = &item.kind {
@@ -464,6 +442,30 @@ impl App {
             }
         }
         false
+    }
+
+    /// Expand the folders above note `note_idx` in the file tree so its row is visible.
+    pub(super) fn expand_note_ancestors(&mut self, note_idx: usize) {
+        let Some(file_path) = self.vault.notes.get(note_idx).and_then(|note| note.file_path.clone()) else { return };
+        let notes_root = self.state.config.notes_path();
+        let mut current = file_path.parent();
+        let mut needs_rebuild = false;
+        while let Some(parent) = current {
+            let is_root = parent == notes_root;
+            let expanded_by_default = is_root;
+            if !self.vault.folder_states.get(&parent.to_path_buf()).copied().unwrap_or(expanded_by_default) {
+                self.vault.folder_states.insert(parent.to_path_buf(), true);
+                needs_rebuild = true;
+            }
+            if is_root {
+                break;
+            }
+            current = parent.parent();
+        }
+        if needs_rebuild {
+            Self::update_tree_expanded_states(&mut self.vault.file_tree, &self.vault.folder_states);
+            self.rebuild_sidebar_items();
+        }
     }
 
     pub fn can_navigate_back(&self) -> bool {

@@ -1,6 +1,26 @@
 use super::*;
 
+/// The tab keys that stay free in the editor: next, previous and go to a tab (their single-chord bindings, by
+/// default Ctrl+PageDown, Ctrl+PageUp and Alt+1..9). Close, reopen and pin keys are not intercepted here because
+/// their defaults (Ctrl+W, ...) are text editing keys in some editing modes; the menu and the mouse close tabs.
+fn handle_editor_tab_key(app: &mut App, key: crossterm::event::KeyEvent) -> bool {
+    if !app.tabs_enabled() {
+        return false;
+    }
+    for command in [AppCommand::NextTab, AppCommand::PreviousTab].into_iter().chain(AppCommand::GO_TO_TAB) {
+        if app.state.keymap.is_single_key_for(command, key) && app_command_available(app, command) {
+            app.state.keymap.reset_pending();
+            run_tab_command(app, command);
+            return true;
+        }
+    }
+    false
+}
+
 pub(super) fn handle_edit_mode(app: &mut App, key: crossterm::event::KeyEvent) {
+    if handle_editor_tab_key(app, key) {
+        return;
+    }
     match app.state.keymap.resolve(key, |command| matches!(command, AppCommand::ToggleEditorMode | AppCommand::OpenSettingsMenu)) {
         KeyResolution::Command(AppCommand::ToggleEditorMode) => {
             switch_editing_mode(app);
