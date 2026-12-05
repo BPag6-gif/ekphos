@@ -75,6 +75,11 @@ impl Fixture {
         self.row_bgs(y).iter().all(|bg| *bg == color)
     }
 
+    /// The editor's un-highlighted row: the focused pane's faint tint over the theme background.
+    fn plain(&self) -> Color {
+        self.app.state.theme.focus_bg
+    }
+
     fn active(&self) -> Color {
         self.app.state.theme.editor.active_line_bg
     }
@@ -113,7 +118,7 @@ fn hovering_tints_the_row_subtly_and_the_active_row_keeps_its_stronger_tint() {
     assert_ne!(fixture.hover(), fixture.active());
     let active_y = fixture.hover_text("## Heading two");
     assert!(fixture.row_is(active_y, fixture.active()), "the cursor line wins over hover");
-    assert!(fixture.row_is(y, fixture.app.state.theme.background), "the previously hovered row is released");
+    assert!(fixture.row_is(y, fixture.plain()), "the previously hovered row is released");
 }
 
 #[test]
@@ -124,7 +129,7 @@ fn the_pointer_leaving_the_editor_clears_the_hover_tint() {
     assert_eq!(fixture.app.editor.hover_row(), Some(y));
     fixture.move_pointer(0, 0);
     assert_eq!(fixture.app.editor.hover_row(), None);
-    assert!(fixture.row_is(y, fixture.app.state.theme.background));
+    assert!(fixture.row_is(y, fixture.plain()));
 }
 
 #[test]
@@ -188,7 +193,7 @@ fn the_live_editor_tints_the_source_cursor_block_and_the_hovered_rendered_row() 
     assert!(fixture.row_is(y, fixture.hover()), "a rendered row takes the hover tint: {:?}", fixture.row_bgs(y));
     assert!(fixture.row_is(cursor_y, fixture.active()), "and the cursor line keeps the active one");
     fixture.move_pointer(0, 0);
-    assert!(fixture.row_is(y, fixture.app.state.theme.background));
+    assert!(fixture.row_is(y, fixture.plain()));
     // Hovering the cursor's own source row shows the active tint.
     fixture.hover_text("## Heading two");
     assert!(fixture.row_is(cursor_y, fixture.active()));

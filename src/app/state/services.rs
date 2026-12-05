@@ -24,6 +24,7 @@ impl App {
         let cleared = std::mem::take(&mut self.state.needs_full_clear);
         let toast_changed = self.tick_toast();
         let (design_saved, design_pending) = self.poll_design_autosave();
+        let (pane_focus_frame, pane_focus_work) = self.tick_pane_focus();
         let redraw = base_changed
             || structured_changed
             || images_changed
@@ -37,7 +38,8 @@ impl App {
             || tasks_changed
             || cleared
             || toast_changed
-            || design_saved;
+            || design_saved
+            || pane_focus_frame;
         let highlight_work = self.has_highlight_work();
         let base_work = self.base_evaluation_pending();
         let structured_work = self.editor.mode == Mode::Normal && self.active_document_kind() == Some(crate::vault::VaultFileKind::Base);
@@ -52,6 +54,7 @@ impl App {
             || self.tasks.loading
             || highlight_work
             || self.state.toast.is_some()
+            || pane_focus_work
             || design_pending.is_some();
         let poll_timeout = if highlight_work || base_work {
             std::time::Duration::from_millis(1)
@@ -62,6 +65,7 @@ impl App {
         } else {
             std::time::Duration::from_millis(100)
         };
+        let poll_timeout = if pane_focus_work { poll_timeout.min(std::time::Duration::from_millis(16)) } else { poll_timeout };
         let poll_timeout = design_pending.map_or(poll_timeout, |pending| poll_timeout.min(pending));
         BackgroundActivity { redraw, has_work, poll_timeout }
     }

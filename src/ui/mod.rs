@@ -13,6 +13,7 @@ pub mod footer;
 pub mod icons;
 mod graph_view;
 mod outline;
+pub mod pane_focus;
 mod panel;
 mod properties_dialog;
 #[cfg(test)]
@@ -126,6 +127,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         app.document.outline_scroll_anchor = outline.state.selected();
         app.document.outline_state = outline.state;
     }
+    pane_focus::apply(f, app, &chunks);
     app.state.sidebar_area = sidebar_render.area;
     app.state.toolbar.rects = sidebar_render.toolbar_rects;
     app.state.toolbar.sidebar_collapsed = app.state.sidebar_collapsed;
@@ -250,7 +252,7 @@ mod tests {
         root: PathBuf,
     }
     impl GoldenApp {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             Self::with_content("---\ntags: [golden]\n---\n# Golden fixture\n\nA [[fixture]] link.\n\n- [ ] stable task\n")
         }
         pub(super) fn with_content(content: &str) -> Self {

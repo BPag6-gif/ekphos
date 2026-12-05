@@ -1052,6 +1052,8 @@ pub struct UiState {
     pub last_key_press: Option<(crossterm::event::KeyCode, std::time::Instant)>,
     /// The key being handled is an auto-repeat of a held key.
     pub key_is_repeat: bool,
+    /// Fade-in progress of the focused-pane tint.
+    pub pane_focus: crate::ui::pane_focus::PaneFocusFade,
     pub outline_area: Rect,
     pub mouse_hover_item: Option<usize>,
     /// Visible rect of every rendered content item, top to bottom.
