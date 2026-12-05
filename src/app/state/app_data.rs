@@ -1102,6 +1102,8 @@ pub struct UiState {
     pub pointer: crate::pointer::PointerState,
     /// The open right-click menu.
     pub context_menu: Option<ContextMenu>,
+    /// The menu bar's open menu and geometry.
+    pub menu_bar: MenuBarState,
     /// The open Properties dialog.
     pub properties: Option<Properties>,
     /// The area of the last frame.

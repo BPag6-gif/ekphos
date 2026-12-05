@@ -290,6 +290,7 @@ impl AppBuilder {
                 regions: crate::ui::regions::ClickRegions::default(),
                 pointer: crate::pointer::PointerState::default(),
                 context_menu: None,
+                menu_bar: MenuBarState::default(),
                 properties: None,
                 screen_area: Rect::default(),
             },
@@ -314,6 +315,8 @@ mod content_selection;
 pub use content_selection::*;
 mod context_menu;
 pub use context_menu::*;
+mod menu_bar;
+pub use menu_bar::*;
 mod design_state;
 pub use design_state::*;
 mod diagrams;

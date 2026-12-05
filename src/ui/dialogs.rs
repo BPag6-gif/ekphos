@@ -50,6 +50,7 @@ const HELP_SECTIONS: &[HelpSection] = &[
         entries: &[
             HelpEntry { commands: &[AppCommand::ShowHelp], description: "Show help" },
             HelpEntry { commands: &[AppCommand::ShowChangelog], description: "Show what's new" },
+            HelpEntry { commands: &[AppCommand::OpenMenuBar], description: "Open the menu bar (File, Edit, View, Go, Help)" },
             HelpEntry { commands: &[AppCommand::Quit], description: "Quit" },
             HelpEntry { commands: &[AppCommand::FocusNext], description: "Focus next panel" },
             HelpEntry { commands: &[AppCommand::FocusPrevious], description: "Focus previous panel" },
@@ -436,6 +437,28 @@ pub fn render_delete_confirm_dialog(f: &mut Frame, app: &App) {
         Line::from(Span::styled("y: Yes  |  n: No", Style::default().fg(theme.muted).add_modifier(Modifier::ITALIC))),
     ];
     let dialog = Paragraph::new(content).block(Block::default().title(" Confirm Delete ").borders(Borders::ALL).border_style(Style::default().fg(theme.error)).style(Style::default().bg(theme.background))).alignment(Alignment::Center);
+    f.render_widget(dialog, dialog_area);
+}
+
+/// The About box (Help menu): version and credits.
+pub fn render_about_dialog(f: &mut Frame, app: &App) {
+    let area = f.area();
+    let theme = &app.state.theme;
+    let dialog_width = 56.min(area.width.saturating_sub(4));
+    let dialog_height = 11.min(area.height.saturating_sub(2));
+    let dialog_area = Rect { x: (area.width.saturating_sub(dialog_width)) / 2, y: (area.height.saturating_sub(dialog_height)) / 2, width: dialog_width, height: dialog_height };
+    f.render_widget(Clear, dialog_area);
+    let content = vec![
+        Line::from(""),
+        Line::from(Span::styled(format!("ekphos {}", env!("CARGO_PKG_VERSION")), Style::default().fg(theme.primary).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled("A terminal-based markdown research tool", Style::default().fg(theme.foreground))),
+        Line::from(""),
+        Line::from(Span::styled("The menu bar follows the one in sinelaw/fresh.", Style::default().fg(theme.muted))),
+        Line::from(Span::styled("Open it with F10, or Alt+F, Alt+E, Alt+V, Alt+G, Alt+H.", Style::default().fg(theme.muted))),
+        Line::from(""),
+        Line::from(Span::styled("Enter / Esc: Close", Style::default().fg(theme.muted).add_modifier(Modifier::ITALIC))),
+    ];
+    let dialog = Paragraph::new(content).block(Block::default().title(" About ekphos ").borders(Borders::ALL).border_style(Style::default().fg(theme.primary)).style(Style::default().bg(theme.background))).alignment(Alignment::Center);
     f.render_widget(dialog, dialog_area);
 }
 

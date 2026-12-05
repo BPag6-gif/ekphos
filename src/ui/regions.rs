@@ -77,6 +77,12 @@ pub enum Target {
     ContextItem(usize),
     /// The context menu's border.
     ContextMenu,
+    /// A title of the menu bar (index into `app::MENUS`).
+    MenuTitle(usize),
+    /// A row of an open menu-bar dropdown: `level` 0 is the menu, deeper levels its submenus.
+    MenuRow { level: usize, row: usize },
+    /// An open menu-bar dropdown's border.
+    MenuPopup,
     /// The OK button of the properties dialog.
     PropertiesClose,
     /// A tool-strip button of the design editor.
@@ -118,11 +124,13 @@ impl Target {
             | Self::CanvasMenuItem(_)
             | Self::CanvasPickerResult(_)
             | Self::ContextItem(_)
+            | Self::MenuTitle(_)
+            | Self::MenuRow { .. }
             | Self::DesignStripButton(_)
             | Self::PropertiesClose => PointerShape::Pointer,
             Self::DesignCanvas => PointerShape::Crosshair,
             Self::Editor | Self::ContentItem(_) => PointerShape::Text,
-            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::SheetCell | Self::ToolbarDropdown | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::AnnotationPopover | Self::Backdrop => PointerShape::Default,
+            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::SheetCell | Self::ToolbarDropdown | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::MenuPopup | Self::AnnotationPopover | Self::Backdrop => PointerShape::Default,
         }
     }
 }
@@ -304,11 +312,36 @@ fn register_all(app: &App, regions: &mut ClickRegions, screen: Rect) {
     if let Some(popover) = app.document.annotations.popover.as_ref().filter(|_| !overlay_modal) {
         regions.register(popover.area, Target::AnnotationPopover);
     }
+    register_menu_bar(app, regions, screen, overlay_modal);
     if let Some(menu) = app.state.context_menu.as_ref() {
         regions.register(screen, Target::Backdrop);
         regions.register(menu.area, Target::ContextMenu);
         for (index, rect) in menu.item_rects.iter().enumerate() {
             regions.register(*rect, Target::ContextItem(index));
+        }
+    }
+}
+
+/// The menu bar's titles, and, while a menu is open, its dropdowns above a backdrop that swallows the rest.
+fn register_menu_bar(app: &App, regions: &mut ClickRegions, screen: Rect, overlay_modal: bool) {
+    if !app.menu_bar_visible() {
+        return;
+    }
+    let bar = &app.state.menu_bar;
+    let open = bar.open.as_ref();
+    if open.is_some() {
+        regions.register(screen, Target::Backdrop);
+    }
+    if open.is_some() || !overlay_modal {
+        for (index, rect) in bar.title_rects.iter().enumerate() {
+            regions.register(*rect, Target::MenuTitle(index));
+        }
+    }
+    let Some(open) = open else { return };
+    for (depth, level) in open.levels.iter().enumerate() {
+        regions.register(level.area, Target::MenuPopup);
+        for (row, rect) in &level.rects {
+            regions.register(*rect, Target::MenuRow { level: depth, row: *row });
         }
     }
 }

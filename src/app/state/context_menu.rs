@@ -249,13 +249,9 @@ pub struct ContextMenu {
     pub item_rects: Vec<Rect>,
 }
 
-/// Columns around a label inside the border.
-const MENU_PADDING: u16 = 1;
-
 /// Outer size (border included) of a menu showing `items`.
 pub fn menu_size(items: &[ContextItem]) -> (u16, u16) {
-    let widest = items.iter().map(|item| unicode_width::UnicodeWidthStr::width(item.label) + if item.swatch.is_some() { 2 } else { 0 }).max().unwrap_or(0) as u16;
-    (widest + 2 * MENU_PADDING + 2, items.len() as u16 + 2)
+    crate::ui::dropdown::dropdown_size(&crate::ui::context_menu_rows(items))
 }
 
 /// Place a `size` popup requested at `anchor` so it stays inside `screen`: it opens down-right of the anchor and is

@@ -1,3 +1,3 @@
 mod handler;
 
-pub use handler::run_app;
+pub use handler::{app_command_available, run_app};

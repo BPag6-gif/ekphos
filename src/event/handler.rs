@@ -18,6 +18,9 @@ mod annotations;
 mod annotation_tests;
 mod commands;
 mod context_menu;
+mod menu_bar;
+#[cfg(test)]
+mod menu_bar_tests;
 mod design;
 mod diagram;
 mod dialogs;
@@ -48,6 +51,8 @@ mod word_tests;
 use annotations::*;
 use commands::*;
 use context_menu::*;
+use menu_bar::*;
+pub use commands::app_command_available;
 use design::*;
 use diagram::*;
 use dialogs::*;

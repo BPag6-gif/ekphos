@@ -149,6 +149,9 @@ pub(super) fn process_events(_terminal: &mut Terminal<CrosstermBackend<Box<dyn i
             Event::Mouse(mouse) => {
                 app.state.pointer.remember_cell(mouse.column, mouse.row);
                 handle_mouse_event(app, mouse);
+                if std::mem::take(&mut app.state.menu_bar.quit_requested) {
+                    return Ok(true);
+                }
             }
             // No mouse events arrive once the pointer leaves the window, so drop the hover-line tint here.
             Event::FocusLost => {

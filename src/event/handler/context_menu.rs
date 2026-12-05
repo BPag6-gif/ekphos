@@ -384,7 +384,7 @@ fn toggle_fold_at(app: &mut App, item: usize) {
 }
 
 /// Cut, copy, paste or select-all in the editor, in whichever editing mode is active.
-fn run_editor_action(app: &mut App, action: ContextAction) {
+pub(super) fn run_editor_action(app: &mut App, action: ContextAction) {
     if app.state.config.editor.mode == EditingMode::Helix {
         match action {
             ContextAction::EditorCopy => {

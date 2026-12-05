@@ -35,6 +35,10 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         handle_keybinding_warning(app, key);
         return Ok(false);
     }
+    if app.state.menu_bar.is_open() {
+        let quit = handle_menu_bar_key(app, key);
+        return Ok(quit || std::mem::take(&mut app.state.menu_bar.quit_requested));
+    }
     if app.state.context_menu.is_some() {
         handle_context_menu_key(app, key);
         return Ok(false);
@@ -44,6 +48,10 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         return Ok(false);
     }
     if app.state.toolbar.dropdown_open && handle_dir_dropdown_key(app, key) {
+        return Ok(false);
+    }
+    if let Some(menu) = menu_bar_trigger(app, key) {
+        open_menu_from_keyboard(app, menu);
         return Ok(false);
     }
     if is_context_menu_key(key) && context_menu_key_allowed(app) {
@@ -151,6 +159,13 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         DialogState::AnnotationComment => {
             app.state.keymap.reset_pending();
             handle_comment_dialog_key(app, key);
+            return Ok(false);
+        }
+        DialogState::About => {
+            app.state.keymap.reset_pending();
+            if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') | KeyCode::Char(' ')) {
+                app.state.dialog = DialogState::None;
+            }
             return Ok(false);
         }
         DialogState::None => {}

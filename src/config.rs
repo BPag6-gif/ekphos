@@ -31,6 +31,8 @@ pub struct Config {
     pub keybindings: KeybindingsConfig,
     #[serde(skip_serializing_if = "ContentConfig::is_default")]
     pub content: ContentConfig,
+    #[serde(skip_serializing_if = "UiConfig::is_default")]
+    pub ui: UiConfig,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub frontmatter_templates: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -98,6 +100,26 @@ pub struct GeneralConfig {
     pub floating_cursor: bool,
     #[serde(default)]
     pub style: StyleMode,
+}
+/// Chrome around the panes (`[ui]` in the config file).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiConfig {
+    /// Show the File | Edit | View | Go | Help menu bar across the top of the screen.
+    #[serde(default = "default_menu_bar")]
+    pub menu_bar: bool,
+}
+impl UiConfig {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self { menu_bar: default_menu_bar() }
+    }
+}
+fn default_menu_bar() -> bool {
+    true
 }
 /// How the rendered note draws its content (`[content]` in the config file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -382,6 +404,8 @@ struct ConfigFile {
     #[serde(default)]
     content: ContentConfig,
     #[serde(default)]
+    ui: UiConfig,
+    #[serde(default)]
     frontmatter_templates: BTreeMap<String, String>,
     #[serde(default)]
     syntax_themes: BTreeMap<String, String>,
@@ -394,7 +418,7 @@ impl<'de> Deserialize<'de> for Config {
         D: serde::Deserializer<'de>,
     {
         let file = ConfigFile::deserialize(deserializer)?;
-        Ok(Self { general: file.general.unwrap_or(file.legacy_general), editor: file.editor, keybindings: file.keybindings, content: file.content, frontmatter_templates: file.frontmatter_templates, syntax_themes: file.syntax_themes })
+        Ok(Self { general: file.general.unwrap_or(file.legacy_general), editor: file.editor, keybindings: file.keybindings, content: file.content, ui: file.ui, frontmatter_templates: file.frontmatter_templates, syntax_themes: file.syntax_themes })
     }
 }
 impl Config {

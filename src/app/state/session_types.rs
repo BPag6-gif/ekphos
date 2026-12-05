@@ -102,6 +102,8 @@ pub enum DialogState {
     Properties,
     /// The comment box of a highlight (`document.annotations.dialog`).
     AnnotationComment,
+    /// The About box (Help menu).
+    About,
 }
 
 /// State for the theme selector modal (opened with Ctrl+T). Live-previews the

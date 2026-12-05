@@ -319,7 +319,7 @@ fn handle_sheet_key(app: &mut App, key: crossterm::event::KeyEvent) -> bool {
     true
 }
 
-pub(super) fn app_command_available(app: &App, command: AppCommand) -> bool {
+pub fn app_command_available(app: &App, command: AppCommand) -> bool {
     // With the keyboard on the toolbar the list's selection is hidden, so commands that act on it are off.
     if app.toolbar_has_keyboard_focus() && matches!(command, AppCommand::GoFirst | AppCommand::GoLast | AppCommand::DeleteItem | AppCommand::RenameItem | AppCommand::CutItem | AppCommand::PasteItem | AppCommand::CancelCut | AppCommand::SidebarSearch | AppCommand::CycleSort) {
         return false;
@@ -641,6 +641,10 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         AppCommand::CancelCut => app.clear_cut_buffer(),
         AppCommand::ShrinkPanel => app.resize_focused_panel(-Config::PANEL_RESIZE_STEP_PERCENT),
         AppCommand::GrowPanel => app.resize_focused_panel(Config::PANEL_RESIZE_STEP_PERCENT),
+        AppCommand::OpenMenuBar => {
+            app.close_dir_dropdown();
+            app.open_menu_bar();
+        }
         AppCommand::InsertTask | AppCommand::ToggleEditorFold | AppCommand::EditorHighlightSelection | AppCommand::EditorCommentSelection => {}
     }
     false

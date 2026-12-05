@@ -6,6 +6,8 @@ mod big_heading_tests;
 mod canvas_view;
 mod content;
 mod context_menu;
+pub mod dropdown;
+mod menu_bar;
 mod design_view;
 mod diagram_viewer;
 mod dialogs;
@@ -63,8 +65,9 @@ pub(crate) use content::{content_item_click_col, diagram_text_mode, view_line_ex
 pub use content::{render_content, LiveEditorState};
 pub use dialogs::{
     render_changelog_dialog, render_create_document_dialog, render_create_folder_dialog, render_create_note_in_folder_dialog, render_create_wiki_note_dialog, render_delete_confirm_dialog, render_delete_folder_confirm_dialog, render_directory_not_found_dialog, render_editor_mode_selector,
-    render_empty_directory_dialog, render_help_dialog, render_keybinding_warning, render_onboarding_dialog, render_rename_folder_dialog, render_rename_note_dialog, render_unsaved_changes_dialog, render_welcome_dialog,
+    render_about_dialog, render_empty_directory_dialog, render_help_dialog, render_keybinding_warning, render_onboarding_dialog, render_rename_folder_dialog, render_rename_note_dialog, render_unsaved_changes_dialog, render_welcome_dialog,
 };
+pub use context_menu::context_rows as context_menu_rows;
 pub use outline::{render_outline, OutlineView};
 pub use sidebar::{render_sidebar, SidebarRender, SidebarView};
 pub use status_bar::render_status_bar;
@@ -82,13 +85,19 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         let bg = Block::default().style(Style::default().bg(app.state.theme.background));
         bg.render(f.area(), f.buffer_mut());
     }
-    let vertical_chunks = Layout::default()
+    if !app.menu_bar_visible() {
+        app.close_menu_bar();
+    }
+    let bar_rows = u16::from(app.menu_bar_visible());
+    let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Min(3),    // Main area
-            Constraint::Length(1), // Status bar
+            Constraint::Length(bar_rows), // Menu bar
+            Constraint::Min(3),           // Main area
+            Constraint::Length(1),        // Status bar
         ])
         .split(f.area());
+    let (menu_bar_area, vertical_chunks) = (rows[0], [rows[1], rows[2]]);
     let main_constraints = main_layout_constraints(app.state.zen_mode, app.state.sidebar_collapsed, app.state.outline_collapsed, app.state.config.effective_sidebar_width_percent(), app.state.config.effective_outline_width_percent());
     let chunks = Layout::default().direction(Direction::Horizontal).constraints(main_constraints).split(vertical_chunks[0]);
     let sidebar_render = render_sidebar(f, SidebarView { theme: &app.state.theme, config: &app.state.config, vault: &app.vault, search: &app.search, focus: app.state.focus, mode: app.editor.mode, minimized: app.is_sidebar_minimized(), toolbar: &app.state.toolbar, toolbar_focus: app.toolbar_keyboard_focus(), toolbar_buttons: app.toolbar_buttons() }, chunks[0]);
@@ -140,6 +149,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
     app.vault.sidebar_scroll = sidebar_render.scroll;
     app.vault.sidebar_scroll_anchor = Some(app.vault.selected_sidebar_index);
     app.state.footer.button_rects = render_status_bar(f, app, vertical_chunks[1]);
+    menu_bar::render_menu_bar(f, app, menu_bar_area);
     match app.state.dialog {
         DialogState::Onboarding => render_onboarding_dialog(f, app),
         DialogState::CreateDocument(kind) => render_create_document_dialog(f, app, kind),
@@ -188,6 +198,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         DialogState::DiagramViewer => diagram_viewer::render_diagram_viewer(f, app),
         DialogState::Properties => properties_dialog::render_properties_dialog(f, app),
         DialogState::AnnotationComment => annotations::render_comment_dialog(f, app),
+        DialogState::About => render_about_dialog(f, app),
         DialogState::None => {
             if app.state.show_welcome {
                 render_welcome_dialog(f, &app.state.theme);
@@ -234,6 +245,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
     }
     toast::render_toast(f, app);
     context_menu::render_context_menu(f, app);
+    menu_bar::render_menu_dropdowns(f, app);
     regions::build(app, f.area());
 }
 
@@ -318,7 +330,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 7_163_433_276_448_768_330);
+        assert_eq!(fixture.hash(100, 30), 2_562_824_327_602_342_108);
     }
 
     #[test]
@@ -331,14 +343,14 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [3_242_509_773_644_711_412, 9_862_025_138_912_765_703, 7_163_433_276_448_768_330, 1_290_788_091_756_669_675]);
+        assert_eq!(actual, [10_267_138_447_620_064_174, 17_551_369_048_252_699_811, 2_562_824_327_602_342_108, 4_990_618_961_825_467_303]);
     }
 
     #[test]
     fn golden_edit_view_80x24() {
         let mut fixture = GoldenApp::new();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 7_129_274_975_828_346_040);
+        assert_eq!(fixture.hash(80, 24), 7_826_417_669_891_620_484);
     }
 
     #[test]
@@ -407,7 +419,7 @@ mod tests {
         let screen = (0..buffer.area.height).map(|y| row_text(&buffer, y)).collect::<Vec<_>>().join("\n");
         if std::env::var_os("EKPHOS_DUMP").is_some() {
             }
-        let toolbar_row = screen.lines().nth(1).unwrap_or_default();
+        let toolbar_row = screen.lines().nth(2).unwrap_or_default();
         for glyph in [crate::ui::icons::CARET_DOWN, crate::ui::icons::NEW_FILE, crate::ui::icons::NEW_FOLDER, crate::ui::icons::SIDEBAR_COLLAPSE] {
             assert!(toolbar_row.contains(glyph), "toolbar glyph {glyph:?} missing from {toolbar_row:?}\n{screen}");
         }
@@ -583,14 +595,14 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 5_345_926_215_984_509_244);
+        assert_eq!(fixture.hash(100, 30), 8_763_632_131_888_914_710);
     }
 
     #[test]
     fn golden_edit_view_flat_80x24() {
         let mut fixture = flat_fixture();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 12_633_506_199_454_433_136);
+        assert_eq!(fixture.hash(80, 24), 41_230_761_859_921_584);
     }
 
     #[test]
@@ -777,7 +789,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 10_043_224_125_210_684_406);
+        assert_eq!(fixture.hash(100, 36), 13_142_631_952_306_416_180);
     }
 
     #[test]
@@ -1273,7 +1285,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 17_667_264_032_059_500_683);
+        assert_eq!(fixture.hash(100, 30), 11_374_641_139_040_327_325);
     }
 
     #[test]
@@ -1281,7 +1293,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 14_534_008_007_286_927_211);
+        assert_eq!(fixture.hash(72, 22), 144_106_721_031_358_640);
     }
 
     #[test]

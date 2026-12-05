@@ -10,6 +10,9 @@ fn draw(fixture: &mut GoldenApp, width: u16, height: u16) -> Buffer {
     terminal.draw(|frame| super::render(frame, &mut fixture.app)).unwrap().buffer.clone()
 }
 
+/// Rows the menu bar takes above the panes (the fixtures draw it, as the app does by default).
+const MENU_BAR_ROWS: u16 = 1;
+
 fn big_app(content: &str) -> GoldenApp {
     let mut fixture = GoldenApp::with_content(content);
     fixture.app.state.big_text_supported = true;
@@ -130,28 +133,28 @@ fn unsupported_or_disabled_leaves_headings_at_normal_size() {
     let mut off = GoldenApp::with_content(note);
     let buffer = draw(&mut off, 100, 16);
     assert!(big_cells(&buffer).is_empty());
-    assert_eq!(item_rect_at(&off, 1).map(|(_, rect)| rect.height), Some(1));
-    assert!(row_text(&buffer, 1).contains("BIG TITLE"));
+    assert_eq!(item_rect_at(&off, MENU_BAR_ROWS + 1).map(|(_, rect)| rect.height), Some(1));
+    assert!(row_text(&buffer, MENU_BAR_ROWS + 1).contains("BIG TITLE"));
     assert!(!(0..16).any(|y| row_text(&buffer, y).contains('\x1b')), "no escape may reach a terminal that lacks the protocol");
     let mut disabled = big_app(note);
     disabled.app.state.config.general.big_headings = false;
     let buffer = draw(&mut disabled, 100, 16);
     assert!(big_cells(&buffer).is_empty());
-    assert!(row_text(&buffer, 1).contains("BIG TITLE"));
+    assert!(row_text(&buffer, MENU_BAR_ROWS + 1).contains("BIG TITLE"));
 }
 
 #[test]
 fn toggling_the_setting_re_measures_cached_heights() {
     let mut fixture = big_app("# Big title\n\nbody\n");
     draw(&mut fixture, 100, 16);
-    assert_eq!(item_rect_at(&fixture, 1).map(|(_, rect)| rect.height), Some(3));
+    assert_eq!(item_rect_at(&fixture, MENU_BAR_ROWS + 1).map(|(_, rect)| rect.height), Some(3));
     fixture.app.state.config.general.big_headings = false;
     let buffer = draw(&mut fixture, 100, 16);
-    assert_eq!(item_rect_at(&fixture, 1).map(|(_, rect)| rect.height), Some(1));
+    assert_eq!(item_rect_at(&fixture, MENU_BAR_ROWS + 1).map(|(_, rect)| rect.height), Some(1));
     assert!(big_cells(&buffer).is_empty());
     fixture.app.state.config.general.big_headings = true;
     let buffer = draw(&mut fixture, 100, 16);
-    assert_eq!(item_rect_at(&fixture, 1).map(|(_, rect)| rect.height), Some(3));
+    assert_eq!(item_rect_at(&fixture, MENU_BAR_ROWS + 1).map(|(_, rect)| rect.height), Some(3));
     assert_eq!(big_cells(&buffer).len(), 1);
 }
 

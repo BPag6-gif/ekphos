@@ -75,6 +75,13 @@ fn handle_editor_annotation_key(app: &mut App, key: crossterm::event::KeyEvent) 
         return false;
     }
     app.state.keymap.reset_pending();
+    editor_comment(app);
+    true
+}
+
+/// Highlight the editor's selection and open the comment box, or edit the comment of the highlight under the
+/// cursor (the `editor_comment_selection` key, and the Edit menu's Comment item while editing).
+pub(super) fn editor_comment(app: &mut App) {
     if app.editor_has_selection() {
         app.open_comment_for_selection(crate::app::HighlightColor::Yellow);
     } else {
@@ -86,7 +93,6 @@ fn handle_editor_annotation_key(app: &mut App, key: crossterm::event::KeyEvent) 
             None => app.show_error_toast("Select some text to comment on"),
         }
     }
-    true
 }
 
 fn handle_editor_command(app: &mut App, key: crossterm::event::KeyEvent) -> bool {

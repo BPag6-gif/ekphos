@@ -68,10 +68,11 @@ pub enum AppCommand {
     ToggleAnnotations,
     EditorHighlightSelection,
     EditorCommentSelection,
+    OpenMenuBar,
 }
 
 impl AppCommand {
-    pub const ALL: [Self; 62] = [
+    pub const ALL: [Self; 63] = [
         Self::Quit,
         Self::FocusNext,
         Self::FocusPrevious,
@@ -134,6 +135,7 @@ impl AppCommand {
         Self::ToggleAnnotations,
         Self::EditorHighlightSelection,
         Self::EditorCommentSelection,
+        Self::OpenMenuBar,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -202,6 +204,7 @@ impl AppCommand {
             Self::ToggleAnnotations => "toggle_annotations",
             Self::EditorHighlightSelection => "editor_highlight_selection",
             Self::EditorCommentSelection => "editor_comment_selection",
+            Self::OpenMenuBar => "open_menu_bar",
         }
     }
 
@@ -273,6 +276,7 @@ impl AppCommand {
             Self::ToggleAnnotations => &["shift+a"],
             Self::EditorHighlightSelection => &["f7"],
             Self::EditorCommentSelection => &["f8"],
+            Self::OpenMenuBar => &["f10"],
         }
     }
 
@@ -280,7 +284,7 @@ impl AppCommand {
         const MAIN: u8 = 1;
         const EDITOR: u8 = 2;
         match self {
-            Self::ToggleEditorMode | Self::OpenSettingsMenu => MAIN | EDITOR,
+            Self::ToggleEditorMode | Self::OpenSettingsMenu | Self::OpenMenuBar => MAIN | EDITOR,
             Self::InsertTask | Self::ToggleEditorFold | Self::EditorHighlightSelection | Self::EditorCommentSelection => EDITOR,
             _ => MAIN,
         }
@@ -612,6 +616,11 @@ impl Keymap {
     pub fn reset_pending(&mut self) {
         self.pending.clear();
         self.editor_pending.clear();
+    }
+
+    /// The first binding of `command` as shown next to a menu item, or `None` when it is unbound.
+    pub fn primary_binding_label(&self, command: AppCommand) -> Option<String> {
+        self.bindings.get(&command).and_then(|bindings| bindings.first()).map(ToString::to_string)
     }
 
     pub fn binding_label(&self, command: AppCommand) -> String {
