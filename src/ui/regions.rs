@@ -483,6 +483,9 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
                 regions.register(*rect, Target::SheetTab(*index));
             }
         }
+        Some(VaultFileKind::Pdf) => {
+            regions.register(app.state.content_area, Target::ContentBlank);
+        }
         Some(VaultFileKind::Canvas) => {
             let canvas = &app.structured.canvas;
             for (node, rect) in &canvas.node_rects {

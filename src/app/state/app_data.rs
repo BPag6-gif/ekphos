@@ -28,6 +28,8 @@ pub struct StructuredDocumentState {
     pub design: DesignViewState,
     /// The open spreadsheet's cells, cursor and scroll position.
     pub sheet: SheetViewState,
+    /// The open PDF's viewer.
+    pub pdf: PdfViewState,
     pub(crate) parse_key: Option<(NoteId, u64, u64)>,
     pub(crate) last_vault_poll: std::time::Instant,
     pub(crate) vault_signature: u64,
@@ -36,7 +38,7 @@ pub struct StructuredDocumentState {
 
 impl StructuredDocumentState {
     pub(crate) fn new(now: std::time::Instant) -> Self {
-        Self { base: BaseViewState::default(), canvas: CanvasViewState::default(), design: DesignViewState::default(), sheet: SheetViewState::default(), parse_key: None, last_vault_poll: now, vault_signature: 0, base_worker: super::structured::BaseWorker::new() }
+        Self { base: BaseViewState::default(), canvas: CanvasViewState::default(), design: DesignViewState::default(), sheet: SheetViewState::default(), pdf: PdfViewState::default(), parse_key: None, last_vault_poll: now, vault_signature: 0, base_worker: super::structured::BaseWorker::new() }
     }
 }
 

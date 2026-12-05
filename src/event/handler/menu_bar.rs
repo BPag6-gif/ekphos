@@ -294,6 +294,14 @@ pub(super) fn run_menu_action(app: &mut App, action: MenuAction) -> bool {
             update_cursor_style(app);
         }
         MenuAction::GoToHeading => app.focus_outline_for_heading(),
+        MenuAction::PdfPage(delta) => {
+            app.state.focus = Focus::Content;
+            app.pdf_turn(delta);
+        }
+        MenuAction::PdfGoToPage => {
+            app.state.focus = Focus::Content;
+            app.pdf_start_goto();
+        }
         MenuAction::NextHighlight => app.step_highlight(1),
         MenuAction::PreviousHighlight => app.step_highlight(-1),
         MenuAction::About => app.state.dialog = DialogState::About,

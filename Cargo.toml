@@ -43,6 +43,13 @@ zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate
 roxmltree = "=0.20.0"
 calamine = { version = "=0.38.0", features = ["dates"] }
 csv = "=1.4.0"
+# PDF viewer engine (MuPDF, AGPL-3.0); renderer vendored from tdf. See README licence note.
+mupdf = { git = "https://github.com/messense/mupdf-rs.git", rev = "d7441b9998c92135e329559c0aa71d9dc92cf4de", default-features = false, features = ["system-fonts", "img"], optional = true }
+
+[features]
+default = ["pdf"]
+# PDF viewing via MuPDF (AGPL-3.0). Build with --no-default-features for a pure-MIT binary.
+pdf = ["dep:mupdf"]
 
 [dev-dependencies]
 rust_xlsxwriter = "=0.105.0"

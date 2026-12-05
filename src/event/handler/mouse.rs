@@ -292,9 +292,25 @@ fn handle_sheet_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> boo
     }
 }
 
+/// Mouse on an open PDF: a click focuses the page area, the wheel turns pages (through `row_viewport`).
+fn handle_pdf_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> bool {
+    match mouse.kind {
+        MouseEventKind::Down(MouseButton::Left) => {
+            app.state.focus = Focus::Content;
+            true
+        }
+        MouseEventKind::ScrollDown | MouseEventKind::ScrollUp | MouseEventKind::ScrollRight | MouseEventKind::ScrollLeft => {
+            app.pdf_wheel(matches!(mouse.kind, MouseEventKind::ScrollDown | MouseEventKind::ScrollRight));
+            true
+        }
+        _ => false,
+    }
+}
+
 fn handle_structured_document_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> bool {
     match app.active_document_kind() {
         Some(crate::vault::VaultFileKind::Sheet) => handle_sheet_mouse(app, mouse),
+        Some(crate::vault::VaultFileKind::Pdf) => handle_pdf_mouse(app, mouse),
         Some(crate::vault::VaultFileKind::Base) => match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let pointer = ratatui::layout::Position::new(mouse.column, mouse.row);

@@ -107,6 +107,13 @@ impl App {
         self.current_note().map(|note| note.kind)
     }
 
+    /// Whether the open document's viewer (PDF or table) is drawn over the content AND outline panes: the outline
+    /// is hidden and focus skips it. Only in Normal mode; the rule itself is
+    /// [`crate::vault::VaultFileKind::takes_over_outline`].
+    pub fn outline_taken_over(&self) -> bool {
+        self.editor.mode == Mode::Normal && self.active_document_kind().is_some_and(crate::vault::VaultFileKind::takes_over_outline)
+    }
+
     /// Whether the open document is never written (a Word document or a spreadsheet). The one check behind every refusal: entering
     /// the editors, saving, highlights and comments, task toggling and the menu items that would edit.
     pub fn is_read_only(&self) -> bool {
@@ -130,8 +137,12 @@ impl App {
             self.structured.parse_key = None;
             self.structured.base = BaseViewState::default();
             self.structured.canvas = CanvasViewState::default();
+            self.close_pdf();
             return;
         };
+        if kind != crate::vault::VaultFileKind::Pdf {
+            self.close_pdf();
+        }
         if kind.renders_as_markdown() {
             self.structured.base_worker.cancel();
             self.structured.parse_key = None;
@@ -151,6 +162,12 @@ impl App {
                 self.structured.canvas = CanvasViewState::default();
                 self.refresh_sheet();
                 self.sync_sheet_outline();
+            }
+            crate::vault::VaultFileKind::Pdf => {
+                self.structured.base_worker.cancel();
+                self.structured.base = BaseViewState::default();
+                self.structured.canvas = CanvasViewState::default();
+                self.refresh_pdf();
             }
             crate::vault::VaultFileKind::Base => self.refresh_base(&source),
             crate::vault::VaultFileKind::Canvas => self.refresh_canvas(&source, reset_canvas_selection),
@@ -258,6 +275,7 @@ impl App {
         self.structured.base = BaseViewState::default();
         self.structured.canvas = CanvasViewState::default();
         self.structured.parse_key = None;
+        self.close_pdf();
     }
 
     pub fn base_move_selection(&mut self, delta: isize) {

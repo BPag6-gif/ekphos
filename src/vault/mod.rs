@@ -39,6 +39,9 @@ pub enum VaultFileKind {
     /// A spreadsheet (`.xlsx`, `.xlsm`, `.xls`, `.ods`, `.csv`, `.tsv`): read-only, shown as a cell grid
     /// (`crate::sheet`). It has no Markdown body: the body is empty and the cells load in the background.
     Sheet,
+    /// A PDF (`.pdf`): read-only, shown by the page viewer after tdf (`crate::pdf`), which takes over the
+    /// content and outline panes. No Markdown body.
+    Pdf,
 }
 
 /// The spreadsheet extensions Ekphos opens (lower case).
@@ -64,6 +67,7 @@ impl VaultFileKind {
             // Word's `~$name.docx` lock files are not documents.
             Some(extension) if extension.eq_ignore_ascii_case("docx") && !is_lock_file(path) => Some(Self::Word),
             Some(extension) if SHEET_EXTENSIONS.iter().any(|sheet| extension.eq_ignore_ascii_case(sheet)) && !is_lock_file(path) => Some(Self::Sheet),
+            Some(extension) if extension.eq_ignore_ascii_case("pdf") => Some(Self::Pdf),
             _ => None,
         }
     }
@@ -77,6 +81,7 @@ impl VaultFileKind {
             Self::Word => "docx",
             // The family's usual one; the actual extension of a file is its path's.
             Self::Sheet => "xlsx",
+            Self::Pdf => "pdf",
         }
     }
 
@@ -88,6 +93,7 @@ impl VaultFileKind {
             Self::Design => "Design",
             Self::Word => "Word document",
             Self::Sheet => "Spreadsheet",
+            Self::Pdf => "PDF document",
         }
     }
 
@@ -106,15 +112,28 @@ impl VaultFileKind {
     }
 
     /// Whether Ekphos never writes this kind (edit, save, highlight and task toggling are all refused): Word
-    /// documents and spreadsheets.
+    /// documents, spreadsheets and PDFs.
     pub const fn is_read_only(self) -> bool {
-        matches!(self, Self::Word | Self::Sheet)
+        matches!(self, Self::Word | Self::Sheet | Self::Pdf)
+    }
+
+    /// Whether this kind's viewer takes over the content pane AND the outline pane: it is drawn over their
+    /// combined rectangle, the outline is hidden and pane focus skips it. The one place that rule lives
+    /// (`ui::render_frame` lays the panes out from it, `App::toggle_focus` skips the pane by it).
+    pub const fn takes_over_outline(self) -> bool {
+        matches!(self, Self::Pdf)
+    }
+
+    /// Whether Ekphos reads this kind's file itself rather than as a UTF-8 body (the note body is empty).
+    pub const fn has_no_text_body(self) -> bool {
+        matches!(self, Self::Sheet | Self::Pdf)
     }
 
     /// What is shown when something would change a read-only document of this kind.
     pub const fn read_only_message(self) -> &'static str {
         match self {
             Self::Sheet => "Spreadsheets are read-only",
+            Self::Pdf => "PDFs are read-only",
             _ => "Word documents are read-only",
         }
     }
@@ -248,8 +267,8 @@ impl Vault {
             self.validate(id)?;
             return Ok(Arc::<str>::from(body));
         }
-        if VaultFileKind::from_path(&path) == Some(VaultFileKind::Sheet) {
-            // A spreadsheet has no text body: its cells are read by `crate::sheet`, off the UI thread.
+        if VaultFileKind::from_path(&path).is_some_and(VaultFileKind::has_no_text_body) {
+            // A spreadsheet, PDF or table has no text body: its viewer reads the file itself, off the UI thread.
             return Ok(Arc::<str>::from(""));
         }
         let bytes = fs::read(&path).map_err(|source| VaultError::Io { path: path.clone(), source })?;

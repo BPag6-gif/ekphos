@@ -497,7 +497,7 @@ impl App {
             crate::vault::VaultFileKind::Canvas => "{\n  \"nodes\": [],\n  \"edges\": []\n}\n".to_string(),
             crate::vault::VaultFileKind::Base => "views:\n  - type: table\n    name: Table\n".to_string(),
             crate::vault::VaultFileKind::Design => crate::design::format::new_file_contents(),
-            crate::vault::VaultFileKind::Word | crate::vault::VaultFileKind::Sheet => return false,
+            crate::vault::VaultFileKind::Word | crate::vault::VaultFileKind::Sheet | crate::vault::VaultFileKind::Pdf => return false,
         };
         if let Err(error) = crate::vault::save_note(&file_path, &content) {
             self.state.dialog_error = Some(format!("Unable to create {}: {error}", kind.display_name().to_ascii_lowercase()));

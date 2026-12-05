@@ -19,6 +19,7 @@ pub mod keybindings;
 pub mod palette_themes;
 pub mod pointer;
 pub mod panel;
+pub mod pdf;
 pub mod release;
 pub mod search;
 pub mod sheet;

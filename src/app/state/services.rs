@@ -10,6 +10,7 @@ impl App {
     pub fn poll_background(&mut self) -> BackgroundActivity {
         let base_changed = self.poll_base_evaluation();
         let sheet_changed = self.poll_sheet_load();
+        let pdf_changed = self.poll_pdf();
         let structured_changed = self.poll_structured_vault();
         let pending_images = self.pending_image_count();
         let syntax_status = self.syntax_service_status();
@@ -28,6 +29,7 @@ impl App {
         let (pane_focus_frame, pane_focus_work) = self.tick_pane_focus();
         let redraw = base_changed
             || sheet_changed
+            || pdf_changed
             || structured_changed
             || images_changed
             || self.pending_image_count() < pending_images
@@ -46,9 +48,11 @@ impl App {
         let base_work = self.base_evaluation_pending();
         let structured_work = self.editor.mode == Mode::Normal && self.active_document_kind() == Some(crate::vault::VaultFileKind::Base);
         let sheet_work = self.sheet_loading();
+        let pdf_work = self.pdf_busy();
         let has_work = structured_work
             || base_work
             || sheet_work
+            || pdf_work
             || self.image_has_background_work()
             || self.syntax_service_status() == crate::syntax_service::SyntaxServiceStatus::Loading
             || self.editor.mouse_button_held
@@ -70,6 +74,8 @@ impl App {
         } else {
             std::time::Duration::from_millis(100)
         };
+        // Pages arriving from the renderer thread: a frame within one refresh.
+        let poll_timeout = if pdf_work { poll_timeout.min(std::time::Duration::from_millis(16)) } else { poll_timeout };
         let poll_timeout = if pane_focus_work { poll_timeout.min(std::time::Duration::from_millis(16)) } else { poll_timeout };
         let poll_timeout = design_pending.map_or(poll_timeout, |pending| poll_timeout.min(pending));
         BackgroundActivity { redraw, has_work, poll_timeout }

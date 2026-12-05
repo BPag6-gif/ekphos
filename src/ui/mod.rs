@@ -19,6 +19,7 @@ mod graph_view;
 mod outline;
 pub mod pane_focus;
 mod panel;
+mod pdf_view;
 mod properties_dialog;
 #[cfg(test)]
 mod quote_tests;
@@ -103,7 +104,13 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         ])
         .split(f.area());
     let (menu_bar_area, vertical_chunks) = (rows[0], [rows[1], rows[2]]);
-    let main_constraints = main_layout_constraints(app.state.zen_mode, app.state.sidebar_collapsed, app.state.outline_collapsed, app.state.config.effective_sidebar_width_percent(), app.state.config.effective_outline_width_percent());
+    app.normalize_focus_for_takeover();
+    let mut main_constraints = main_layout_constraints(app.state.zen_mode, app.state.sidebar_collapsed, app.state.outline_collapsed, app.state.config.effective_sidebar_width_percent(), app.state.config.effective_outline_width_percent());
+    // A PDF or table viewer takes over the outline: its pane gets no width, so the content pane (where the viewer
+    // draws) spans both. One rule, `VaultFileKind::takes_over_outline`.
+    if app.outline_taken_over() {
+        main_constraints[2] = Constraint::Length(0);
+    }
     let mut chunks = Layout::default().direction(Direction::Horizontal).constraints(main_constraints).split(vertical_chunks[0]).to_vec();
     // The tab bar takes the top row above the content pane; everything below lays out in what is left, so no
     // pane has to know the bar exists.
@@ -132,6 +139,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
             Some(crate::vault::VaultFileKind::Base) => base_view::render_base_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Canvas) => canvas_view::render_canvas_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Sheet) => sheet_view::render_sheet_view(f, app, chunks[1]),
+            Some(crate::vault::VaultFileKind::Pdf) => pdf_view::render_pdf_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design | crate::vault::VaultFileKind::Word) | None => render_content(f, app, chunks[1]),
         },
         Mode::Edit => {
@@ -152,7 +160,10 @@ fn render_frame(f: &mut Frame, app: &mut App) {
             editor::render_editor(f, editor::EditorView { theme: &app.state.theme, config: &app.state.config, editor: &app.editor, editing_mode: app.state.config.editor.mode, keymap: &app.state.keymap, zen_mode: app.state.zen_mode, live }, layout);
         }
     }
-    if !design_view && app.annotation_list_shown() {
+    if app.outline_taken_over() {
+        // The viewer in the content pane covers the outline's place too.
+        app.state.outline_area = Rect::default();
+    } else if !design_view && app.annotation_list_shown() {
         app.state.outline_area = annotations::render_annotation_list(f, app, chunks[2]);
     } else if !design_view {
         let sheet_names: Option<Vec<String>> = (app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) && app.editor.mode == Mode::Normal).then(|| app.structured.sheet.workbook.as_ref().map(|workbook| workbook.sheets.iter().map(|sheet| sheet.name.clone()).collect()).unwrap_or_default());

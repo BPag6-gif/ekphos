@@ -49,6 +49,8 @@ mod toolbar;
 mod vim_modes;
 mod vim_normal;
 #[cfg(test)]
+mod pdf_tests;
+#[cfg(test)]
 mod sheet_tests;
 #[cfg(test)]
 mod word_tests;

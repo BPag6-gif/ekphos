@@ -42,6 +42,8 @@ pub struct TabView {
     /// A spreadsheet's active sheet and every sheet's cell cursor.
     pub sheet: Option<(usize, Vec<crate::app::SheetCursor>)>,
     pub canvas: Option<CanvasCamera>,
+    /// A PDF's page, colours and search (its viewer is closed while the tab is not shown).
+    pub pdf: Option<PdfMemento>,
 }
 
 /// A canvas' camera and selection (and its undo history while the file is unchanged).
@@ -421,6 +423,7 @@ impl App {
         let edit = self.stash_edit_session();
         let modified = edit.as_ref().is_some_and(|editor| editor_differs_from_file(editor, &path));
         let sheet = (kind == crate::vault::VaultFileKind::Sheet && self.structured.sheet.loaded_note == Some(note_id) && self.structured.sheet.workbook.is_some()).then(|| (self.structured.sheet.active, self.structured.sheet.cursors.clone()));
+        let pdf = if kind == crate::vault::VaultFileKind::Pdf && self.structured.pdf.loaded_note == Some(note_id) { self.pdf_memento() } else { None };
         let canvas = (kind == crate::vault::VaultFileKind::Canvas && self.structured.canvas.document.is_some()).then(|| {
             let canvas = &mut self.structured.canvas;
             CanvasCamera { viewport_x: canvas.viewport_x, viewport_y: canvas.viewport_y, zoom: canvas.zoom, selected_node: canvas.selected_node, fingerprint, undo: std::mem::take(&mut canvas.undo), redo: std::mem::take(&mut canvas.redo) }
@@ -438,6 +441,7 @@ impl App {
             details_open: self.document.details_open_states.clone(),
             sheet,
             canvas,
+            pdf,
         };
         let tab = &mut self.state.tabs.tabs[index];
         tab.modified = modified;
@@ -459,6 +463,19 @@ impl App {
                 self.sync_sheet_outline();
             } else {
                 self.structured.sheet.restore = Some((active, cursors));
+            }
+        }
+        if let Some(memento) = view.pdf {
+            let note = self.current_note().map(|note| note.id);
+            match self.structured.pdf.view.as_mut().filter(|_| self.structured.pdf.loaded_note == note) {
+                Some(open) => {
+                    open.page = memento.page.min(open.pages.saturating_sub(1).max(memento.page));
+                    open.invert = memento.invert;
+                    if let Some(term) = memento.search {
+                        open.set_search(&term);
+                    }
+                }
+                None => self.structured.pdf.restore = Some(memento),
             }
         }
         if let Some(camera) = view.canvas {

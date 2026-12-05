@@ -84,6 +84,7 @@ fn handle_structured_document_key(app: &mut App, key: crossterm::event::KeyEvent
             }
         }
         Some(crate::vault::VaultFileKind::Sheet) => return handle_sheet_key(app, key),
+        Some(crate::vault::VaultFileKind::Pdf) => return app.pdf_key(key),
         Some(crate::vault::VaultFileKind::Canvas) => {
             let shifted = key.modifiers.contains(KeyModifiers::SHIFT);
             let alt = key.modifiers.contains(KeyModifiers::ALT);

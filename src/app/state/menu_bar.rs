@@ -64,6 +64,10 @@ pub enum MenuAction {
     /// Select open tab `n` (an entry of the Go menu's Open Tabs list).
     GoToTab(usize),
     GoToHeading,
+    /// Turn the open PDF by one page (`1` / `-1`).
+    PdfPage(isize),
+    /// Open the open PDF's "Go to page" prompt.
+    PdfGoToPage,
     NextHighlight,
     PreviousHighlight,
     About,
@@ -375,6 +379,11 @@ fn has_headings(app: &App) -> bool {
     normal(app) && !app.document.outline.is_empty()
 }
 
+/// A PDF is the open document (its Go menu items are enabled only then).
+fn pdf_open(app: &App) -> bool {
+    normal(app) && app.pdf_view().is_some_and(|view| view.pages > 0)
+}
+
 fn has_highlights(app: &App) -> bool {
     app.annotations_available() && !app.annotation_entries().is_empty()
 }
@@ -530,8 +539,11 @@ const GO_MENU: &[Entry] = &[
     Entry::Item(Item::run("Next Note", 'n', MenuAction::NextNote).enabled(has_notes).hint(Hint::None)),
     Entry::Item(Item::run("Previous Note", 'p', MenuAction::PreviousNote).enabled(has_notes).hint(Hint::None)),
     Entry::Item(Item::run("Go to Heading", 'h', MenuAction::GoToHeading).enabled(has_headings).hint(Hint::None)),
+    Entry::Item(Item::run("Next Page", 'a', MenuAction::PdfPage(1)).enabled(pdf_open).hint(Hint::Fixed("l"))),
+    Entry::Item(Item::run("Previous Page", 'i', MenuAction::PdfPage(-1)).enabled(pdf_open).hint(Hint::Fixed("h"))),
+    Entry::Item(Item::run("Go to Page", 'g', MenuAction::PdfGoToPage).enabled(pdf_open).hint(Hint::Fixed("0-9"))),
     Entry::Separator,
-    Entry::Item(Item::run("Next Highlight", 'g', MenuAction::NextHighlight).enabled(has_highlights).hint(Hint::None)),
+    Entry::Item(Item::run("Next Highlight", 'l', MenuAction::NextHighlight).enabled(has_highlights).hint(Hint::None)),
     Entry::Item(Item::run("Previous Highlight", 'v', MenuAction::PreviousHighlight).enabled(has_highlights).hint(Hint::None)),
     Entry::Separator,
     Entry::Item(Item::command("Today's Journal", 'j', AppCommand::OpenJournal)),

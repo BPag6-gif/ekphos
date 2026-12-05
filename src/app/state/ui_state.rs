@@ -140,15 +140,18 @@ impl App {
     }
 
     pub fn toggle_focus(&mut self, backwards: bool) {
+        // The outline pane is not there while a PDF or table viewer has taken it over: focus cycles sidebar <-> content.
+        let outline = !self.outline_taken_over();
+        let last = if outline { Focus::Outline } else { Focus::Content };
         // A held key walks to the leftmost/rightmost pane and stops there; a fresh press still wraps.
-        if self.state.key_is_repeat && matches!((self.state.focus, backwards), (Focus::Sidebar, true) | (Focus::Outline, false)) {
+        if self.state.key_is_repeat && ((self.state.focus == Focus::Sidebar && backwards) || (self.state.focus == last && !backwards)) {
             return;
         }
         self.state.toolbar.keyboard_focus = None;
         self.state.focus = match self.state.focus {
             Focus::Sidebar => {
                 if backwards {
-                    Focus::Outline
+                    last
                 } else {
                     Focus::Content
                 }
@@ -156,8 +159,10 @@ impl App {
             Focus::Content => {
                 if backwards {
                     Focus::Sidebar
-                } else {
+                } else if outline {
                     Focus::Outline
+                } else {
+                    Focus::Sidebar
                 }
             }
             Focus::Outline => {
@@ -168,6 +173,14 @@ impl App {
                 }
             }
         };
+    }
+
+    /// Move focus off the outline pane while it is hidden by a viewer that took it over (called each frame and
+    /// whenever the open document changes).
+    pub fn normalize_focus_for_takeover(&mut self) {
+        if self.state.focus == Focus::Outline && self.outline_taken_over() {
+            self.state.focus = Focus::Content;
+        }
     }
 
     /// Collapse the sidebar to its rail, or expand it again. The choice is mirrored into

@@ -37,6 +37,7 @@ _Note: Always update to the latest version. If you encounter config issues after
 ## Requirements
 
 - Rust 1.90+
+- For PDF viewing (default `pdf` feature): a C compiler (Xcode command line tools, gcc or clang), which builds MuPDF from source on the first build
 - For inline images and graphical equations: iTerm2, Kitty, WezTerm, Ghostty, or a Sixel-compatible terminal
 
 ## Building from source
@@ -73,3 +74,5 @@ Read the [Ekphos documentation](https://ekphos.nostacks.xyz/docs).
 ## License
 
 MIT
+
+**Licence note:** builds with the default `pdf` feature link MuPDF/tdf (AGPL-3.0); the combined binary is AGPL-3.0. Build with `--no-default-features` (plus the other default features) for a pure-MIT build (`cargo build --release --no-default-features`); a PDF then shows "PDF support not built in". The PDF viewer takes its design and renderer from [tdf](https://github.com/itsjunetime/tdf) (AGPL-3.0, June Welker); only `src/pdf/engine.rs` is derived from it and carries its header, every other source file stays MIT.

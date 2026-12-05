@@ -20,6 +20,9 @@ pub const BASE: &str = "\u{f04eb}";
 pub const WORD: &str = "\u{f022c}";
 /// Material file-excel: a spreadsheet (`.xlsx`, `.xls`, `.ods`, `.csv`, ...), opened read-only as a cell grid.
 pub const SHEET: &str = "\u{f021b}";
+/// Material file-pdf-box: a PDF, opened read-only in the page viewer (checked with fontTools in kitty's
+/// SymbolsNerdFontMono: present, one cell wide).
+pub const PDF: &str = "\u{f0226}";
 /// Material vector-polyline: a design file (`Name.design.md`, developer mode's ASCII diagram editor).
 pub const DESIGN: &str = "\u{f0561}";
 /// Material Design folder-plus / file-plus: the toolbar's create buttons.
@@ -60,6 +63,7 @@ pub fn kind_icon(kind: Option<crate::vault::VaultFileKind>, theme: &crate::confi
         Some(K::Design) => (DESIGN, theme.warning),
         Some(K::Word) => (WORD, theme.info),
         Some(K::Sheet) => (SHEET, theme.success),
+        Some(K::Pdf) => (PDF, theme.error),
         Some(K::Markdown) | None => (NOTE, theme.primary),
     }
 }
@@ -71,7 +75,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_one_cell_wide() {
-        for icon in [CHEVRON_CLOSED, CHEVRON_OPEN, FOLDER, FOLDER_OPEN, NOTE, CANVAS, BASE, WORD, SHEET, DESIGN, NEW_FOLDER, NEW_FILE, NEW_DESIGN, SIDEBAR_COLLAPSE, SIDEBAR_EXPAND, CARET_DOWN, CHECK, SETTINGS, THEMES, SEARCH, TAB_CAP_LEFT, TAB_CAP_RIGHT, TAB_MODIFIED, TAB_CLOSE, TAB_PIN, TAB_SCROLL_LEFT, TAB_SCROLL_RIGHT] {
+        for icon in [CHEVRON_CLOSED, CHEVRON_OPEN, FOLDER, FOLDER_OPEN, NOTE, CANVAS, BASE, WORD, SHEET, PDF, DESIGN, NEW_FOLDER, NEW_FILE, NEW_DESIGN, SIDEBAR_COLLAPSE, SIDEBAR_EXPAND, CARET_DOWN, CHECK, SETTINGS, THEMES, SEARCH, TAB_CAP_LEFT, TAB_CAP_RIGHT, TAB_MODIFIED, TAB_CLOSE, TAB_PIN, TAB_SCROLL_LEFT, TAB_SCROLL_RIGHT] {
             assert_eq!(icon.width(), 1, "{icon:?}");
         }
     }
