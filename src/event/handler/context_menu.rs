@@ -58,8 +58,8 @@ fn prepare_target(app: &mut App, target: &ContextTarget) {
                 app.document.selected_link_index = 0;
             }
         }
-        ContextTarget::ContentSelected(inner) => prepare_target(app, inner),
-        ContextTarget::Editor { .. } => {}
+        ContextTarget::ContentSelected(inner) | ContextTarget::Annotatable { inner, .. } => prepare_target(app, inner),
+        ContextTarget::Editor { .. } | ContextTarget::HighlightColors { .. } => {}
     }
 }
 
@@ -134,8 +134,28 @@ pub(super) fn run_menu_item(app: &mut App, index: Option<usize>) {
     let Some(menu) = app.state.context_menu.take() else {
         return;
     };
-    if let Some(item) = index.and_then(|index| menu.items.get(index)) {
-        run_context_action(app, menu.target, item.action);
+    let Some(item) = index.and_then(|index| menu.items.get(index)) else { return };
+    // "Highlight colour ›" / "Change colour ›" open the colour choices beside the item, like a submenu.
+    let colours = match (&item.action, &menu.target) {
+        (ContextAction::HighlightColor, _) => Some(None),
+        (ContextAction::ChangeColor, target) => Some(annotation_of(target)),
+        _ => None,
+    };
+    if let Some(annotation) = colours {
+        let row = index.and_then(|index| menu.item_rects.get(index)).map_or(menu.anchor.1, |rect| rect.y);
+        app.open_context_menu((menu.area.right(), row), ContextTarget::HighlightColors { annotation });
+        return;
+    }
+    run_context_action(app, menu.target, item.action);
+}
+
+/// The highlight a (possibly wrapped) target is about.
+fn annotation_of(target: &ContextTarget) -> Option<crate::app::AnnotationRef> {
+    match target {
+        ContextTarget::Annotatable { annotation, .. } => annotation.map(|facts| facts.annotation),
+        ContextTarget::ContentSelected(inner) => annotation_of(inner),
+        ContextTarget::HighlightColors { annotation } => *annotation,
+        _ => None,
     }
 }
 
@@ -156,6 +176,40 @@ pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: C
             }
         } else {
             run_context_action(app, *inner, action);
+        }
+        return;
+    }
+    if let ContextTarget::HighlightColors { annotation } = target {
+        if let ContextAction::PickColor(color) = action {
+            match annotation {
+                Some(annotation) => {
+                    app.set_annotation_color(annotation, color);
+                }
+                None => {
+                    app.highlight_current_selection(color, None);
+                }
+            }
+        }
+        return;
+    }
+    if let ContextTarget::Annotatable { inner, annotation, .. } = target {
+        let annotation = annotation.map(|facts| facts.annotation);
+        match (action, annotation) {
+            (A::Highlight, _) => {
+                app.highlight_current_selection(crate::app::HighlightColor::Yellow, None);
+            }
+            (A::HighlightAndComment, _) => {
+                app.open_comment_for_selection(crate::app::HighlightColor::Yellow);
+            }
+            (A::EditComment, Some(annotation)) => {
+                app.open_comment_for(annotation);
+            }
+            (A::RemoveHighlight, Some(annotation)) => {
+                app.remove_annotation(annotation);
+            }
+            (A::CopyComment, Some(annotation)) => app.copy_annotation_comment(annotation),
+            (A::EditComment | A::RemoveHighlight | A::CopyComment | A::HighlightColor | A::ChangeColor | A::PickColor(_), _) => {}
+            _ => run_context_action(app, *inner, action),
         }
         return;
     }
@@ -303,7 +357,7 @@ pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: C
             }
         }
         A::EditorCut | A::EditorCopy | A::EditorPaste | A::EditorSelectAll => run_editor_action(app, action),
-        A::CopySelection => {}
+        A::CopySelection | A::Highlight | A::HighlightColor | A::HighlightAndComment | A::EditComment | A::ChangeColor | A::RemoveHighlight | A::CopyComment | A::PickColor(_) => {}
     }
 }
 
@@ -879,7 +933,7 @@ mod tests {
         fixture.choose(x, y, A::EditorSelectAll);
         assert!(fixture.app.editor_has_selection());
         fixture.right_click(x, y);
-        assert_eq!(fixture.menu_actions(), [A::EditorCut, A::EditorCopy, A::EditorPaste, A::EditorSelectAll]);
+        assert_eq!(fixture.menu_actions(), [A::Highlight, A::HighlightColor, A::HighlightAndComment, A::EditorCut, A::EditorCopy, A::EditorPaste, A::EditorSelectAll], "selected prose can be highlighted");
         fixture.app.close_context_menu();
         // Copy writes the selection to the clipboard.
         fixture.choose(x, y, A::EditorCopy);

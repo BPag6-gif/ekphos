@@ -29,8 +29,15 @@ pub fn render_context_menu(f: &mut Frame, app: &mut App) {
         if selected {
             style = Style::default().fg(theme.background).bg(theme.primary).add_modifier(Modifier::BOLD);
         }
-        let padding = (rect.width as usize).saturating_sub(UnicodeWidthStr::width(item.label) + 1);
-        let line = Line::from(Span::styled(format!(" {}{}", item.label, " ".repeat(padding)), style));
+        let swatch_width = if item.swatch.is_some() { 2 } else { 0 };
+        let padding = (rect.width as usize).saturating_sub(UnicodeWidthStr::width(item.label) + 1 + swatch_width);
+        let mut spans = vec![Span::styled(" ", style)];
+        if let Some(color) = item.swatch {
+            let (r, g, b) = color.rgb();
+            spans.push(Span::styled("■ ", style.fg(ratatui::style::Color::Rgb(r, g, b))));
+        }
+        spans.push(Span::styled(format!("{}{}", item.label, " ".repeat(padding)), style));
+        let line = Line::from(spans);
         f.render_widget(Paragraph::new(line).style(style), Rect::new(rect.x, rect.y, rect.width, 1));
     }
 }

@@ -11,7 +11,63 @@ pub struct MarkdownColors {
     pub italic: Option<Color>,
 }
 
+/// Colours of highlights in the raw editor: the markers and comments, and each highlight colour's background.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AnnotationColors {
+    pub marker: Color,
+    pub backgrounds: [Color; 5],
+}
+
+impl Default for AnnotationColors {
+    fn default() -> Self {
+        let rgb = |color: crate::core::annotations::HighlightColor| {
+            let (r, g, b) = color.rgb();
+            Color::Rgb(r, g, b)
+        };
+        Self { marker: Color::DarkGray, backgrounds: crate::core::annotations::HighlightColor::ALL.map(rgb) }
+    }
+}
+
+impl AnnotationColors {
+    pub fn from_theme(theme: &crate::config::Theme) -> Self {
+        Self { marker: theme.muted, backgrounds: crate::core::annotations::HighlightColor::ALL.map(|color| theme.highlight_bg(color)) }
+    }
+
+    fn background(&self, color: crate::core::annotations::HighlightColor) -> Color {
+        let index = crate::core::annotations::HighlightColor::ALL.iter().position(|candidate| *candidate == color).unwrap_or(0);
+        self.backgrounds[index]
+    }
+}
+
+/// Raw-editor styles of the highlights on one source line: `==`/`<mark>` markers and `%%…%%` comments dim, the
+/// highlighted text on its colour. Shared by the editor and the background highlight worker.
+pub fn annotation_highlights(row: usize, line: &str, colors: &AnnotationColors) -> Vec<HighlightRange> {
+    let mut out = Vec::new();
+    for annotation in crate::core::annotations::line_annotations(line) {
+        let cols = |range: std::ops::Range<usize>| (crate::core::annotations::col_of_byte(line, range.start), crate::core::annotations::col_of_byte(line, range.end));
+        let marker = Style::default().fg(colors.marker).add_modifier(Modifier::DIM);
+        for range in [annotation.open.clone(), annotation.close.clone()] {
+            let (start, end) = cols(range);
+            out.push(HighlightRange::new(row, start, end, marker, HighlightType::Annotation).with_priority(2));
+        }
+        if let Some(comment) = annotation.comment.clone() {
+            let (start, end) = cols(comment);
+            out.push(HighlightRange::new(row, start, end, marker.add_modifier(Modifier::ITALIC), HighlightType::Annotation).with_priority(2));
+        }
+        let (start, end) = cols(annotation.text.clone());
+        out.push(HighlightRange::new(row, start, end, Style::default().bg(colors.background(annotation.color)), HighlightType::Annotation).with_priority(1));
+    }
+    out
+}
+
 impl Editor {
+    pub fn set_annotation_colors(&mut self, colors: AnnotationColors) {
+        if self.annotation_colors != colors {
+            self.annotation_colors = colors;
+            self.row_style_cache.borrow_mut().invalidate_all();
+        }
+    }
+
     pub fn set_wiki_link_styles(&mut self, valid_style: Style, invalid_style: Style) {
         self.wiki_link_valid_style = valid_style;
         self.wiki_link_invalid_style = invalid_style;
@@ -116,7 +172,14 @@ impl Editor {
     }
     pub(super) fn highlight_style_at(&self, row: usize, col: usize) -> Option<Style> {
         let mut best_match: Option<&HighlightRange> = None;
+        let mut layers: Vec<&HighlightRange> = Vec::new();
         for highlight in self.highlight_index.get_row(row) {
+            if highlight.highlight_type == HighlightType::Annotation {
+                if highlight.contains(row, col) {
+                    layers.push(highlight);
+                }
+                continue;
+            }
             if highlight.contains(row, col) {
                 match best_match {
                     None => best_match = Some(highlight),
@@ -127,7 +190,11 @@ impl Editor {
                 }
             }
         }
-        best_match.map(|h| h.style)
+        if layers.is_empty() {
+            return best_match.map(|h| h.style);
+        }
+        layers.sort_by_key(|layer| layer.priority);
+        Some(layers.into_iter().fold(best_match.map(|h| h.style).unwrap_or_default(), |style, layer| style.patch(layer.style)))
     }
 
     pub fn get_row_styles_cached(&self, row: usize) -> Vec<Style> {
@@ -242,6 +309,7 @@ impl Editor {
         self.highlight_index.clear_row_of_type(row, HighlightType::Link);
         self.highlight_index.clear_row_of_type(row, HighlightType::Bold);
         self.highlight_index.clear_row_of_type(row, HighlightType::Italic);
+        self.highlight_index.clear_row_of_type(row, HighlightType::Annotation);
         self.row_style_cache.borrow_mut().invalidate_row(row);
         let line = match self.buffer.line(row) {
             Some(l) => l.to_string(),
@@ -396,6 +464,9 @@ impl Editor {
         let line_len = line.chars().count();
         if line_len == 0 {
             return;
+        }
+        for highlight in annotation_highlights(row, line, &self.annotation_colors) {
+            self.highlight_index.insert(highlight);
         }
         if let Some(header_end) = self.detect_header(line) {
             let level = line.chars().take_while(|&c| c == '#').count();

@@ -1091,6 +1091,13 @@ pub struct EditorTheme {
     pub hover_line_bg: Color,
 }
 impl Theme {
+    /// The background of a highlight in `color` on the note, adjusted to the theme so its text stays readable
+    /// (see [`crate::core::annotations::highlight_background`]).
+    pub fn highlight_bg(&self, color: crate::core::annotations::HighlightColor) -> Color {
+        let background = approx_rgb(self.content.background).or_else(|| approx_rgb(self.background));
+        let foreground = approx_rgb(self.content.text).or_else(|| approx_rgb(self.foreground));
+        crate::core::annotations::highlight_background(color, background, foreground)
+    }
     pub fn from_file(tf: &ThemeFile) -> Self {
         let background_secondary = parse_hex_color(&tf.base.background_secondary);
         let flat_surface = tf.ui.flat.surface.as_deref().map_or(background_secondary, parse_hex_color);

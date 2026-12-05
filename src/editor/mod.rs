@@ -16,7 +16,7 @@ pub use buffer::EditorSnapshot;
 use buffer::TextBuffer;
 use cursor::Cursor;
 pub use helix::{HelixChange, HelixRangeMode, HelixSelection, HelixSelectionSet, HelixWordMotion};
-pub use highlighting::MarkdownColors;
+pub use highlighting::{annotation_highlights, AnnotationColors, MarkdownColors};
 pub use history::HistoryStats;
 use history::{EditOperation, History};
 pub use line_highlight::LineHighlight;
@@ -71,6 +71,8 @@ pub enum HighlightType {
     SearchMatchCurrent,
     Frontmatter,
     Details,
+    /// Highlight markers, comments and highlighted text: a layer patched over the other styles.
+    Annotation,
     Custom(u8),
 }
 
@@ -426,6 +428,7 @@ pub struct Editor {
     bold_color: Option<Color>,
     italic_color: Option<Color>,
     frontmatter_color: Color,
+    annotation_colors: AnnotationColors,
     line_number_mode: LineNumberMode,
     line_number_style: Style,
     line_number_width: u16,

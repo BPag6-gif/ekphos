@@ -470,6 +470,50 @@ impl Editor {
         self.ensure_cursor_visible();
     }
 
+    /// Replace source lines `first..` with `lines` (the same number of lines) as one undoable edit, then put the
+    /// cursor at `cursor` (clamped) with no selection. Used for edits made from outside the keyboard (highlights
+    /// and comments). Returns false when nothing changed.
+    pub fn replace_lines(&mut self, first: usize, lines: &[String], cursor: Position) -> bool {
+        if lines.is_empty() || first + lines.len() > self.buffer.line_count() {
+            return false;
+        }
+        let cursor_before = self.cursor.pos();
+        let helix_before = self.helix_selections.clone();
+        let mut operations = Vec::new();
+        for (offset, text) in lines.iter().enumerate() {
+            let row = first + offset;
+            if self.buffer.line(row) == Some(text.as_str()) {
+                continue;
+            }
+            let len = self.buffer.line_len(row);
+            let deleted_text = self.buffer.delete_text_range(row, 0, row, len);
+            self.buffer.insert_str(row, 0, text);
+            self.update_row_highlights(row);
+            operations.push(EditOperation::Delete { start: Position::new(row, 0), end: Position::new(row, len), deleted_text });
+            operations.push(EditOperation::Insert { pos: Position::new(row, 0), text: text.clone() });
+        }
+        if operations.is_empty() {
+            return false;
+        }
+        self.reconcile_fold_anchors();
+        self.cursor.cancel_selection();
+        self.inclusive_selection = false;
+        self.pointer_selection = false;
+        let row = cursor.row.min(self.buffer.line_count().saturating_sub(1));
+        let cursor_after = Position::new(row, cursor.col.min(self.buffer.line_len(row)));
+        self.cursor.move_to(cursor_after.row, cursor_after.col);
+        if self.helix_active() {
+            let caret = HelixSelection::caret(self.helix_offset(cursor_after));
+            self.helix_set_selections(vec![caret], 0);
+            self.history.record_helix_group(operations, cursor_before, cursor_after, helix_before, self.helix_selections.clone());
+        } else {
+            // Two operations (delete + insert) or more: always one group, never merged with typing.
+            self.history.record_group(operations, cursor_before, cursor_after);
+        }
+        self.ensure_cursor_visible();
+        true
+    }
+
     pub fn undo(&mut self) -> bool {
         let mut history = std::mem::take(&mut self.history);
         let undone = if let Some(entry) = history.pop_undo() {

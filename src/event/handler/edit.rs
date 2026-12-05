@@ -17,6 +17,9 @@ pub(super) fn handle_edit_mode(app: &mut App, key: crossterm::event::KeyEvent) {
         app.state.dialog = DialogState::Help;
         return;
     }
+    if handle_editor_annotation_key(app, key) {
+        return;
+    }
     if app.state.config.editor.mode == EditingMode::Helix {
         handle_helix_mode(app, key);
         return;
@@ -54,6 +57,36 @@ pub(super) fn handle_edit_mode(app: &mut App, key: crossterm::event::KeyEvent) {
     dispatch_editor_input(app, key);
     app.request_highlight_update();
     app.update_editor_block();
+}
+
+/// The editor's highlight keys (`editor_highlight_selection`, `editor_comment_selection`; F7 / F8), in every
+/// editing mode. The comment key on an existing highlight edits its comment.
+fn handle_editor_annotation_key(app: &mut App, key: crossterm::event::KeyEvent) -> bool {
+    if !app.annotations_available() {
+        return false;
+    }
+    let keymap = &app.state.keymap;
+    if keymap.is_single_key_for(AppCommand::EditorHighlightSelection, key) {
+        app.state.keymap.reset_pending();
+        app.highlight_current_selection(crate::app::HighlightColor::Yellow, None);
+        return true;
+    }
+    if !keymap.is_single_key_for(AppCommand::EditorCommentSelection, key) {
+        return false;
+    }
+    app.state.keymap.reset_pending();
+    if app.editor_has_selection() {
+        app.open_comment_for_selection(crate::app::HighlightColor::Yellow);
+    } else {
+        let (row, col) = app.editor.cursor();
+        match app.annotation_at_source(row, col) {
+            Some(annotation) => {
+                app.open_comment_for(annotation);
+            }
+            None => app.show_error_toast("Select some text to comment on"),
+        }
+    }
+    true
 }
 
 fn handle_editor_command(app: &mut App, key: crossterm::event::KeyEvent) -> bool {

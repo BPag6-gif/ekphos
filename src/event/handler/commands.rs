@@ -18,6 +18,16 @@ fn handle_content_selection_key(app: &mut App, key: crossterm::event::KeyEvent) 
         }
         return true;
     }
+    // The highlight keys act on the selection, so they must run before it is dropped.
+    if app.annotations_available() {
+        for command in [AppCommand::HighlightSelection, AppCommand::CommentSelection] {
+            if app.state.keymap.is_single_key_for(command, key) {
+                app.state.keymap.reset_pending();
+                execute_app_command(app, command);
+                return true;
+            }
+        }
+    }
     app.clear_content_selection();
     key.code == KeyCode::Esc
 }
@@ -276,7 +286,11 @@ pub(super) fn app_command_available(app: &App, command: AppCommand) -> bool {
         return false;
     }
     match command {
-        AppCommand::InsertTask | AppCommand::ToggleEditorFold => false,
+        AppCommand::InsertTask | AppCommand::ToggleEditorFold | AppCommand::EditorHighlightSelection | AppCommand::EditorCommentSelection => false,
+        AppCommand::HighlightSelection | AppCommand::CommentSelection => app.state.focus == Focus::Content && app.annotations_available(),
+        AppCommand::ToggleAnnotations => app.annotations_available(),
+        // In a Markdown note, undo/redo step through highlight changes made in the rendered note.
+        AppCommand::CanvasUndo | AppCommand::CanvasRedo if app.state.focus == Focus::Content && app.annotations_available() => true,
         AppCommand::CanvasSelectLeft | AppCommand::CanvasSelectRight | AppCommand::CanvasZoomIn | AppCommand::CanvasZoomOut | AppCommand::CanvasUndo | AppCommand::CanvasRedo | AppCommand::ToggleCanvasShortcuts => {
             app.state.focus == Focus::Content && app.active_document_kind() == Some(crate::vault::VaultFileKind::Canvas) && !app.canvas_editor_active() && !app.canvas_overlay_active() && !app.canvas_interaction_active()
         }
@@ -444,12 +458,35 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         AppCommand::CanvasSelectRight => app.canvas_move_selection(1.0, 0.0),
         AppCommand::CanvasZoomIn => app.canvas_zoom(1.2),
         AppCommand::CanvasZoomOut => app.canvas_zoom(1.0 / 1.2),
+        AppCommand::CanvasUndo if app.annotations_available() => {
+            if !app.undo_view_annotation() && !app.has_view_annotation_history(false) {
+                app.state.status_message = Some("Nothing to undo".to_string());
+            }
+        }
+        AppCommand::CanvasRedo if app.annotations_available() => {
+            if !app.redo_view_annotation() && !app.has_view_annotation_history(true) {
+                app.state.status_message = Some("Nothing to redo".to_string());
+            }
+        }
         AppCommand::CanvasUndo => {
             app.canvas_undo();
         }
         AppCommand::CanvasRedo => {
             app.canvas_redo();
         }
+        AppCommand::HighlightSelection => {
+            app.highlight_current_selection(crate::app::HighlightColor::Yellow, None);
+        }
+        AppCommand::CommentSelection => {
+            if app.content_has_selection() {
+                app.open_comment_for_selection(crate::app::HighlightColor::Yellow);
+            } else if let Some(annotation) = app.annotation_on_content_cursor() {
+                app.open_comment_for(annotation);
+            } else {
+                app.show_error_toast("Select some text to comment on");
+            }
+        }
+        AppCommand::ToggleAnnotations => app.toggle_annotation_list(),
         AppCommand::ToggleCanvasShortcuts => app.canvas_toggle_shortcuts(),
         AppCommand::ContentAction => {
             if app.active_document_kind() == Some(crate::vault::VaultFileKind::Base) {
@@ -549,7 +586,7 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         AppCommand::CancelCut => app.clear_cut_buffer(),
         AppCommand::ShrinkPanel => app.resize_focused_panel(-Config::PANEL_RESIZE_STEP_PERCENT),
         AppCommand::GrowPanel => app.resize_focused_panel(Config::PANEL_RESIZE_STEP_PERCENT),
-        AppCommand::InsertTask | AppCommand::ToggleEditorFold => {}
+        AppCommand::InsertTask | AppCommand::ToggleEditorFold | AppCommand::EditorHighlightSelection | AppCommand::EditorCommentSelection => {}
     }
     false
 }

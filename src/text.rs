@@ -5,6 +5,16 @@ pub fn detect_bare_url_len(text: &str, start: usize) -> Option<usize> {
 }
 
 pub fn calc_formatting_shrinkage(text: &str, up_to_pos: usize) -> usize {
+    if crate::core::annotations::may_have_annotations(text) && !crate::core::annotations::line_annotations(text).is_empty() {
+        // Highlight markers and comments are not drawn: measure the rest on the text as drawn.
+        let hidden = crate::core::annotations::hidden_chars_before(text, up_to_pos);
+        let visible = crate::core::annotations::visible_text(text);
+        return hidden + markup_shrinkage(&visible, up_to_pos.saturating_sub(hidden));
+    }
+    markup_shrinkage(text, up_to_pos)
+}
+
+fn markup_shrinkage(text: &str, up_to_pos: usize) -> usize {
     if !text.as_bytes().iter().any(|byte| matches!(byte, b'*' | b'_' | b'~' | b'`' | b'[' | b'!' | b'$' | b'\\')) {
         return 0;
     }

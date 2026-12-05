@@ -39,6 +39,7 @@ impl App {
             italic: Some(self.state.theme.editor.italic),
         });
         self.editor.set_frontmatter_color(self.state.theme.content.frontmatter);
+        self.editor.set_annotation_colors(crate::editor::AnnotationColors::from_theme(&self.state.theme));
     }
 
     pub fn enter_edit_mode(&mut self) {

@@ -383,13 +383,25 @@ fn inline_chars(body: &str, start: usize, cols: &Cols, theme: &Theme, math: &[In
     }
 }
 
+/// The visible characters of text drawn without inline parsing (heading text), as `annotated_plain` draws it:
+/// highlight markers and comments left out, a comment marker standing for the comment's first column.
+fn annotated_plain_chars(text: &str, first: usize, cols: &Cols, out: &mut Vec<(char, u32)>) {
+    use crate::core::annotations::{pieces, Piece, COMMENT_MARKER};
+    for piece in pieces(text) {
+        match piece {
+            Piece::Text { source, .. } => {
+                let start = first + char_index(text, source.start);
+                out.extend(text[source].chars().enumerate().map(|(position, ch)| (ch, cols.at(start + position))));
+            }
+            Piece::Marker { comment, .. } => out.extend(COMMENT_MARKER.chars().map(|ch| (ch, cols.at(first + char_index(text, comment.start))))),
+        }
+    }
+}
+
 /// The visible characters of a text line, mirroring how `render_content_line` strips its markers.
 fn text_line_chars(cx: &MapContext<'_>, line: &str, callout: Option<CalloutKind>, math: &[InlineMathRenderState], cols: &Cols) -> Vec<(char, u32)> {
     let mut out = Vec::new();
-    let plain = |text: &str, out: &mut Vec<(char, u32)>| {
-        let first = char_index(line, offset_in(line, text));
-        out.extend(text.chars().enumerate().map(|(position, ch)| (ch, cols.at(first + position))));
-    };
+    let plain = |text: &str, out: &mut Vec<(char, u32)>| annotated_plain_chars(text, char_index(line, offset_in(line, text)), cols, out);
     let inline = |text: &str, out: &mut Vec<(char, u32)>| inline_chars(text, char_index(line, offset_in(line, text)), cols, cx.theme, math, out);
     if callout.is_some() || line.starts_with('>') {
         let Some(quote) = crate::core::markdown::quote_line(line) else {

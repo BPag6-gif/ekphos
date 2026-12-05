@@ -1,3 +1,4 @@
+mod annotations;
 mod base_view;
 #[cfg(test)]
 mod big_heading_tests;
@@ -121,7 +122,9 @@ fn render_frame(f: &mut Frame, app: &mut App) {
             editor::render_editor(f, editor::EditorView { theme: &app.state.theme, config: &app.state.config, editor: &app.editor, editing_mode: app.state.config.editor.mode, keymap: &app.state.keymap, zen_mode: app.state.zen_mode, live }, layout);
         }
     }
-    if !design_view {
+    if !design_view && app.annotation_list_shown() {
+        app.state.outline_area = annotations::render_annotation_list(f, app, chunks[2]);
+    } else if !design_view {
         let outline = render_outline(f, OutlineView { theme: &app.state.theme, config: &app.state.config, document: &app.document, snapshot: app.document(), editor: &app.editor, focus: app.state.focus, minimized: app.is_outline_minimized() }, chunks[2]);
         app.state.outline_area = outline.area;
         app.document.outline_scroll_anchor = outline.state.selected();
@@ -181,6 +184,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         DialogState::EditorModeSelector => render_editor_mode_selector(f, app),
         DialogState::DiagramViewer => diagram_viewer::render_diagram_viewer(f, app),
         DialogState::Properties => properties_dialog::render_properties_dialog(f, app),
+        DialogState::AnnotationComment => annotations::render_comment_dialog(f, app),
         DialogState::None => {
             if app.state.show_welcome {
                 render_welcome_dialog(f, &app.state.theme);
@@ -220,6 +224,10 @@ fn render_frame(f: &mut Frame, app: &mut App) {
                 menu.row_rects = row_rects;
             }
         }
+    }
+    annotations::record_comment_markers(f, app);
+    if app.state.dialog == DialogState::None {
+        annotations::render_annotation_popover(f, app);
     }
     toast::render_toast(f, app);
     context_menu::render_context_menu(f, app);

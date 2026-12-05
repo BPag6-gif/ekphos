@@ -54,6 +54,8 @@ New installations use Standard editing: type normally, select with `Shift` plus 
 
 While editing, press `Ctrl+l` to turn the current plain or bulleted line into a task. Press `Tab` on an H1–H3 heading to fold its section; `Tab` keeps its normal indentation behavior on other lines. Vim normal mode also supports `za`, `zM`, and `zR`. Remap these editor commands with `insert_task` and `toggle_editor_fold` in `[keybindings]`.
 
+Highlight like in Preview: select text and press `m` (or right-click → Highlight, with five colours), or `Shift+C` to highlight and add a comment. Hover a comment marker to read it, right-click a highlight to edit, recolour or remove it, and press `Shift+A` to list every highlight in the outline pane. While editing, use `F7` / `F8`. Highlights are saved in the note as `==text==` with `%%comment%%`, so Obsidian shows them too.
+
 Choose an editing mode in `~/.config/ekphos/config.toml`:
 
 ```toml

@@ -309,6 +309,7 @@ impl App {
             frontmatter_color: self.state.theme.content.frontmatter,
             details_color: self.state.theme.editor.link,               // Use link color for HTML details tags
             horizontal_rule_color: self.state.theme.editor.blockquote, // Use blockquote color for horizontal rules
+            annotations: crate::editor::AnnotationColors::from_theme(&self.state.theme),
         }
     }
 

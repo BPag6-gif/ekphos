@@ -47,6 +47,81 @@ pub(super) fn parse_inline_with_origins<'a, F>(text: &'a str, theme: &Theme, sel
 where
     F: Fn(&str) -> bool,
 {
+    let annotations = crate::core::annotations::line_annotations(text);
+    if annotations.is_empty() {
+        return parse_inline_unannotated(text, theme, selected_link, wiki_link_validator, math_states);
+    }
+    // Markers and comments are blanked before parsing so a `*` or a backtick inside a comment cannot start
+    // emphasis or code that runs past it; byte offsets stay the same, so origins still point into `text`.
+    let mut masked = text.as_bytes().to_vec();
+    for range in annotations.iter().flat_map(|annotation| annotation.hidden()) {
+        masked[range].fill(b' ');
+    }
+    let masked = String::from_utf8(masked).unwrap_or_else(|_| text.to_string());
+    let (spans, origins) = parse_inline_unannotated(&masked, theme, selected_link, wiki_link_validator, math_states);
+    let spans = spans.into_iter().map(|span| Span::styled(span.content.into_owned(), span.style)).collect();
+    annotate_spans(spans, origins, &annotations, theme)
+}
+
+/// Hide the markers and comments of `annotations` from parsed spans, give highlighted text its background and
+/// put the comment marker after each commented highlight. Spans are split at annotation boundaries (their
+/// origins say which source bytes they hold), so inline markup inside a highlight keeps its own style.
+fn annotate_spans<'a>(spans: Vec<Span<'a>>, origins: Vec<Origin>, annotations: &[crate::core::annotations::Annotation], theme: &Theme) -> (Vec<Span<'a>>, Vec<Origin>) {
+    use crate::core::annotations::COMMENT_MARKER;
+    let hidden: Vec<std::ops::Range<usize>> = annotations.iter().flat_map(|annotation| annotation.hidden()).collect();
+    let highlight_at = |offset: usize| annotations.iter().find(|annotation| annotation.text.contains(&offset)).map(|annotation| annotation.color);
+    let is_hidden = |offset: usize| hidden.iter().any(|range| range.contains(&offset));
+    let with_bg = |style: Style, offset: usize| match highlight_at(offset) {
+        Some(color) if style.bg.is_none() || style.bg == Some(ratatui::style::Color::Reset) => style.bg(theme.highlight_bg(color)),
+        _ => style,
+    };
+    let mut boundaries: Vec<usize> = annotations.iter().flat_map(|annotation| [annotation.open.start, annotation.text.start, annotation.text.end, annotation.range.end]).collect();
+    boundaries.sort_unstable();
+    let mut pieces: Vec<(Span<'a>, Origin)> = Vec::with_capacity(spans.len() + annotations.len() * 2);
+    for (span, origin) in spans.into_iter().zip(origins) {
+        match origin {
+            Origin::Whole(offset) => {
+                if !is_hidden(offset) {
+                    let style = with_bg(span.style, offset);
+                    pieces.push((Span::styled(span.content, style), origin));
+                }
+            }
+            Origin::Exact(start) => {
+                let content = span.content.as_ref();
+                let end = start + content.len();
+                let mut cut = start;
+                let cuts = boundaries.iter().copied().filter(|boundary| *boundary > start && *boundary < end).chain(std::iter::once(end));
+                for next in cuts {
+                    if next <= cut {
+                        continue;
+                    }
+                    if let Some(part) = content.get(cut - start..next - start) {
+                        if !is_hidden(cut) && !part.is_empty() {
+                            pieces.push((Span::styled(part.to_string(), with_bg(span.style, cut)), Origin::Exact(cut)));
+                        }
+                    }
+                    cut = next;
+                }
+            }
+        }
+    }
+    let source_offset = |origin: &Origin| match origin {
+        Origin::Exact(offset) | Origin::Whole(offset) => *offset,
+    };
+    for annotation in annotations.iter().rev() {
+        let Some(comment) = annotation.comment.as_ref() else { continue };
+        let at = pieces.iter().position(|(_, origin)| source_offset(origin) >= comment.end).unwrap_or(pieces.len());
+        let marker = Span::styled(COMMENT_MARKER, Style::default().fg(theme.content.text).bg(theme.highlight_bg(annotation.color)));
+        pieces.insert(at, (marker, Origin::Whole(comment.start)));
+    }
+    pieces.into_iter().unzip()
+}
+
+/// Spans of a line of comments-and-highlights-free (or already masked) text.
+fn parse_inline_unannotated<'a, F>(text: &'a str, theme: &Theme, selected_link: Option<usize>, wiki_link_validator: Option<F>, math_states: &[InlineMathRenderState]) -> (Vec<Span<'a>>, Vec<Origin>)
+where
+    F: Fn(&str) -> bool,
+{
     let mut out = Collected { spans: Vec::new(), origins: Vec::new() };
     let mut chars = text.char_indices().peekable();
     let mut current_start = 0;
@@ -348,6 +423,32 @@ where
         origins.push(Origin::Exact(0));
     }
     (spans, origins)
+}
+
+/// A run of text drawn without inline parsing (a heading's text) with its highlights shown: markers and comments
+/// hidden, highlighted text on its colour, a comment marker after commented highlights. `uppercase` draws the
+/// text in capitals (H1).
+pub(super) fn annotated_plain<'a>(text: &'a str, style: Style, theme: &Theme, uppercase: bool) -> Vec<Span<'a>> {
+    use crate::core::annotations::{pieces_of, Piece, COMMENT_MARKER};
+    let annotations = crate::core::annotations::line_annotations(text);
+    if annotations.is_empty() {
+        return vec![if uppercase { Span::styled(text.to_uppercase(), style) } else { Span::styled(text, style) }];
+    }
+    pieces_of(text, &annotations)
+        .into_iter()
+        .map(|piece| match piece {
+            Piece::Text { source, highlight } => {
+                let part = &text[source];
+                let style = highlight.map_or(style, |color| style.bg(theme.highlight_bg(color)));
+                if uppercase {
+                    Span::styled(part.to_uppercase(), style)
+                } else {
+                    Span::styled(part, style)
+                }
+            }
+            Piece::Marker { color, .. } => Span::styled(COMMENT_MARKER, Style::default().fg(theme.content.text).bg(theme.highlight_bg(color))),
+        })
+        .collect()
 }
 
 pub(super) fn inline_math_placeholder(width: u16) -> String {

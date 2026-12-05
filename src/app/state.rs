@@ -307,6 +307,8 @@ impl AppBuilder {
     }
 }
 
+mod annotations;
+pub use annotations::*;
 mod attachments;
 mod content_selection;
 pub use content_selection::*;

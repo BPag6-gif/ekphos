@@ -13,6 +13,9 @@ use crate::ui;
 use crate::vim::command::{parse_command, Command};
 use crate::vim::{FindState, PendingFind, PendingMacro, PendingMark, TextObject, TextObjectScope, VimInputMode, VimMode};
 
+mod annotations;
+#[cfg(test)]
+mod annotation_tests;
 mod commands;
 mod context_menu;
 mod design;
@@ -38,6 +41,7 @@ mod toolbar;
 mod vim_modes;
 mod vim_normal;
 
+use annotations::*;
 use commands::*;
 use context_menu::*;
 use design::*;

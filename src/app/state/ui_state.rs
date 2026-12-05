@@ -392,6 +392,10 @@ impl App {
     }
 
     pub fn next_outline(&mut self) {
+        if self.annotation_list_shown() {
+            self.annotation_list_move(1);
+            return;
+        }
         if self.document.outline.is_empty() {
             return;
         }
@@ -403,6 +407,10 @@ impl App {
     }
 
     pub fn previous_outline(&mut self) {
+        if self.annotation_list_shown() {
+            self.annotation_list_move(-1);
+            return;
+        }
         if self.document.outline.is_empty() {
             return;
         }
@@ -420,18 +428,33 @@ impl App {
     }
 
     pub fn goto_first_outline(&mut self) {
+        if self.annotation_list_shown() {
+            self.document.annotations.list_state.select(Some(0));
+            return;
+        }
         if !self.document.outline.is_empty() {
             self.document.outline_state.select(Some(0));
         }
     }
 
     pub fn goto_last_outline(&mut self) {
+        if self.annotation_list_shown() {
+            let len = self.annotation_entries().len();
+            self.document.annotations.list_state.select(Some(len.saturating_sub(1)));
+            return;
+        }
         if !self.document.outline.is_empty() {
             self.document.outline_state.select(Some(self.document.outline.len() - 1));
         }
     }
 
     pub fn jump_to_outline(&mut self) {
+        if self.annotation_list_shown() {
+            if let Some(index) = self.document.annotations.list_state.selected() {
+                self.jump_to_annotation(index);
+            }
+            return;
+        }
         if let Some(selected) = self.document.outline_state.selected() {
             if let Some(outline_item) = self.document.outline.get(selected) {
                 let target_line = outline_item.line;

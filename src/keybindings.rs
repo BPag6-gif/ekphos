@@ -63,10 +63,15 @@ pub enum AppCommand {
     ToggleCanvasShortcuts,
     InsertTask,
     ToggleEditorFold,
+    HighlightSelection,
+    CommentSelection,
+    ToggleAnnotations,
+    EditorHighlightSelection,
+    EditorCommentSelection,
 }
 
 impl AppCommand {
-    pub const ALL: [Self; 57] = [
+    pub const ALL: [Self; 62] = [
         Self::Quit,
         Self::FocusNext,
         Self::FocusPrevious,
@@ -124,6 +129,11 @@ impl AppCommand {
         Self::ToggleCanvasShortcuts,
         Self::InsertTask,
         Self::ToggleEditorFold,
+        Self::HighlightSelection,
+        Self::CommentSelection,
+        Self::ToggleAnnotations,
+        Self::EditorHighlightSelection,
+        Self::EditorCommentSelection,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -187,6 +197,11 @@ impl AppCommand {
             Self::ToggleCanvasShortcuts => "toggle_canvas_shortcuts",
             Self::InsertTask => "insert_task",
             Self::ToggleEditorFold => "toggle_editor_fold",
+            Self::HighlightSelection => "highlight_selection",
+            Self::CommentSelection => "comment_selection",
+            Self::ToggleAnnotations => "toggle_annotations",
+            Self::EditorHighlightSelection => "editor_highlight_selection",
+            Self::EditorCommentSelection => "editor_comment_selection",
         }
     }
 
@@ -253,6 +268,11 @@ impl AppCommand {
             Self::ToggleCanvasShortcuts => &["f3"],
             Self::InsertTask => &["ctrl+l"],
             Self::ToggleEditorFold => &["tab"],
+            Self::HighlightSelection => &["m"],
+            Self::CommentSelection => &["shift+c"],
+            Self::ToggleAnnotations => &["shift+a"],
+            Self::EditorHighlightSelection => &["f7"],
+            Self::EditorCommentSelection => &["f8"],
         }
     }
 
@@ -261,7 +281,7 @@ impl AppCommand {
         const EDITOR: u8 = 2;
         match self {
             Self::ToggleEditorMode | Self::OpenSettingsMenu => MAIN | EDITOR,
-            Self::InsertTask | Self::ToggleEditorFold => EDITOR,
+            Self::InsertTask | Self::ToggleEditorFold | Self::EditorHighlightSelection | Self::EditorCommentSelection => EDITOR,
             _ => MAIN,
         }
     }
@@ -582,6 +602,13 @@ impl Keymap {
         }
     }
 
+    /// Whether `event` alone is one of `command`'s bindings (single-chord bindings only). Reads no pending
+    /// sequence state, so it can be asked before the normal resolution without disturbing it.
+    pub fn is_single_key_for(&self, command: AppCommand, event: KeyEvent) -> bool {
+        let chord = KeyChord::from_event(event);
+        self.bindings.get(&command).is_some_and(|sequences| sequences.iter().any(|sequence| sequence.0 == [chord]))
+    }
+
     pub fn reset_pending(&mut self) {
         self.pending.clear();
         self.editor_pending.clear();
@@ -649,6 +676,18 @@ mod tests {
         assert_eq!(keymap.resolve_editor(g, |command| command == AppCommand::InsertTask), KeyResolution::Pending);
         assert_eq!(keymap.resolve(t, |command| command == AppCommand::ToggleEditorMode), KeyResolution::NoMatch);
         assert_eq!(keymap.resolve_editor(t, |command| command == AppCommand::InsertTask), KeyResolution::Command(AppCommand::InsertTask));
+    }
+
+    #[test]
+    fn highlight_keys_are_free_in_the_view_and_function_keys_in_the_editor() {
+        let mut keymap = Keymap::default();
+        assert_eq!(keymap.resolve(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE), |_| true), KeyResolution::Command(AppCommand::HighlightSelection));
+        assert_eq!(keymap.resolve(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT), |_| true), KeyResolution::Command(AppCommand::CommentSelection));
+        assert_eq!(keymap.resolve(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT), |_| true), KeyResolution::Command(AppCommand::ToggleAnnotations));
+        assert_eq!(keymap.resolve_editor(KeyEvent::new(KeyCode::F(7), KeyModifiers::NONE), |command| command == AppCommand::EditorHighlightSelection), KeyResolution::Command(AppCommand::EditorHighlightSelection));
+        assert_eq!(keymap.binding_label(AppCommand::EditorCommentSelection), "F8");
+        let custom = Keymap::from_config(&config(&[("highlight_selection", &["alt+m"])])).expect("rebindable");
+        assert_eq!(custom.binding_label(AppCommand::HighlightSelection), "Alt+m");
     }
 
     #[test]

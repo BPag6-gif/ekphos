@@ -24,6 +24,7 @@ pub struct HighlightColors {
     pub frontmatter_color: Color,
     pub details_color: Color,
     pub horizontal_rule_color: Color,
+    pub annotations: crate::editor::AnnotationColors,
 }
 
 impl Default for HighlightColors {
@@ -39,6 +40,7 @@ impl Default for HighlightColors {
             frontmatter_color: Color::DarkGray,
             details_color: Color::Magenta,
             horizontal_rule_color: Color::DarkGray,
+            annotations: crate::editor::AnnotationColors::default(),
         }
     }
 }
@@ -278,6 +280,7 @@ fn highlight_markdown_line(row: usize, line: &str, colors: &HighlightColors, hig
     if line.is_empty() {
         return;
     }
+    highlights.extend(crate::editor::annotation_highlights(row, line, &colors.annotations));
     let line_len = line.chars().count();
     if let Some(header_end) = detect_header_fast(line) {
         let level = line.chars().take_while(|&ch| ch == '#').count();

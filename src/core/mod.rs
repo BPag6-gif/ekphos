@@ -1,5 +1,6 @@
 //! Stable, platform-independent contracts shared by Ekphos subsystems.
 
+pub mod annotations;
 pub mod divider;
 pub mod latex;
 pub mod latex_unicode;

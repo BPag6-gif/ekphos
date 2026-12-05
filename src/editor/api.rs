@@ -56,6 +56,7 @@ impl Editor {
             bold_color: None,
             italic_color: None,
             frontmatter_color: Color::DarkGray,
+            annotation_colors: AnnotationColors::default(),
             line_number_mode: LineNumberMode::Absolute,
             line_number_style: Style::default().fg(Color::DarkGray),
             line_number_width: 4, // Default width for line numbers

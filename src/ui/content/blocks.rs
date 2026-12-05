@@ -67,17 +67,37 @@ where
         return draw_content_rows(f, quote_lines, math_states, area, (is_cursor, theme));
     }
     let styled_line = if line.starts_with("###### ") {
-        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled(line.trim_start_matches("###### "), Style::default().fg(content_theme.text).add_modifier(Modifier::ITALIC))])
+        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning))].into_iter().chain(annotated_plain(line.trim_start_matches("###### "), Style::default().fg(content_theme.text).add_modifier(Modifier::ITALIC), theme, false)).collect::<Vec<_>>())
     } else if line.starts_with("##### ") {
-        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled(line.trim_start_matches("##### "), Style::default().fg(content_theme.heading4).add_modifier(Modifier::BOLD))])
+        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning))].into_iter().chain(annotated_plain(line.trim_start_matches("##### "), Style::default().fg(content_theme.heading4).add_modifier(Modifier::BOLD), theme, false)).collect::<Vec<_>>())
     } else if line.starts_with("#### ") {
-        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled("› ", Style::default().fg(content_theme.heading4)), Span::styled(line.trim_start_matches("#### "), Style::default().fg(content_theme.heading4).add_modifier(Modifier::BOLD))])
+        Line::from(
+            vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled("› ", Style::default().fg(content_theme.heading4))]
+                .into_iter()
+                .chain(annotated_plain(line.trim_start_matches("#### "), Style::default().fg(content_theme.heading4).add_modifier(Modifier::BOLD), theme, false))
+                .collect::<Vec<_>>(),
+        )
     } else if line.starts_with("### ") {
-        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), fold_indicator(fold_state, content_theme.heading3), Span::styled(line.trim_start_matches("### "), Style::default().fg(content_theme.heading3).add_modifier(Modifier::BOLD))])
+        Line::from(
+            vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), fold_indicator(fold_state, content_theme.heading3)]
+                .into_iter()
+                .chain(annotated_plain(line.trim_start_matches("### "), Style::default().fg(content_theme.heading3).add_modifier(Modifier::BOLD), theme, false))
+                .collect::<Vec<_>>(),
+        )
     } else if line.starts_with("## ") {
-        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), fold_indicator(fold_state, content_theme.heading2), Span::styled(line.trim_start_matches("## "), Style::default().fg(content_theme.heading2).add_modifier(Modifier::BOLD))])
+        Line::from(
+            vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), fold_indicator(fold_state, content_theme.heading2)]
+                .into_iter()
+                .chain(annotated_plain(line.trim_start_matches("## "), Style::default().fg(content_theme.heading2).add_modifier(Modifier::BOLD), theme, false))
+                .collect::<Vec<_>>(),
+        )
     } else if line.starts_with("# ") {
-        Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), fold_indicator(fold_state, content_theme.heading1), Span::styled(line.trim_start_matches("# ").to_uppercase(), Style::default().fg(content_theme.heading1).add_modifier(Modifier::BOLD))])
+        Line::from(
+            vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), fold_indicator(fold_state, content_theme.heading1)]
+                .into_iter()
+                .chain(annotated_plain(line.trim_start_matches("# "), Style::default().fg(content_theme.heading1).add_modifier(Modifier::BOLD), theme, true))
+                .collect::<Vec<_>>(),
+        )
     } else if let Some(divider) = crate::core::divider::parse_divider(line) {
         let hr_width = available_width.saturating_sub(2);
         Line::from(vec![Span::styled(cursor_indicator, Style::default().fg(theme.warning)), Span::styled(divider.kind.symbol().repeat(hr_width), Style::default().fg(divider.color.unwrap_or(theme.border)))])
@@ -323,7 +343,7 @@ where
             3 => content_theme.heading3,
             _ => content_theme.heading4,
         };
-        return vec![Span::styled(heading.text, Style::default().fg(color).add_modifier(Modifier::BOLD))];
+        return annotated_plain(heading.text, Style::default().fg(color).add_modifier(Modifier::BOLD), theme, false);
     }
     if let Some((indent, item)) = unordered_list_parts(body) {
         let mut spans = vec![Span::raw(indent), Span::styled("• ", Style::default().fg(content_theme.list_marker))];

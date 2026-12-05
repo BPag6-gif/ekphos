@@ -34,6 +34,18 @@ pub enum ContextTarget {
     Editor { has_selection: bool, can_paste: bool, link: Option<String> },
     /// An outline row. `fold` is `Some(folded)` when the heading can be folded.
     OutlineItem { index: usize, fold: Option<bool> },
+    /// Any note or editor target where highlights apply: the selection can be highlighted (`can_highlight`)
+    /// and/or a highlight is under the pointer (`annotation`). Its items come before `inner`'s.
+    Annotatable { inner: Box<ContextTarget>, can_highlight: bool, annotation: Option<AnnotationFacts> },
+    /// The colour choices: for a new highlight of the selection (`annotation` `None`) or to recolour one.
+    HighlightColors { annotation: Option<AnnotationRef> },
+}
+
+/// What the menu needs to know about the highlight under the pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnnotationFacts {
+    pub annotation: AnnotationRef,
+    pub has_comment: bool,
 }
 
 /// What choosing a menu item does.
@@ -70,6 +82,20 @@ pub enum ContextAction {
     EditorPaste,
     EditorSelectAll,
     GoToHeading,
+    /// Highlight the selection in yellow.
+    Highlight,
+    /// Open the colour choices for highlighting the selection.
+    HighlightColor,
+    /// Highlight the selection and open the comment box.
+    HighlightAndComment,
+    /// Open the comment box on the highlight under the pointer.
+    EditComment,
+    /// Open the colour choices for the highlight under the pointer.
+    ChangeColor,
+    RemoveHighlight,
+    CopyComment,
+    /// One of the colour choices.
+    PickColor(HighlightColor),
 }
 
 /// One row of a context menu.
@@ -77,10 +103,30 @@ pub enum ContextAction {
 pub struct ContextItem {
     pub action: ContextAction,
     pub label: &'static str,
+    /// A colour swatch drawn before the label (highlight colours).
+    pub swatch: Option<HighlightColor>,
 }
 
 const fn item(action: ContextAction, label: &'static str) -> ContextItem {
-    ContextItem { action, label }
+    ContextItem { action, label, swatch: None }
+}
+
+/// The highlight items for an [`ContextTarget::Annotatable`] target.
+fn annotation_items(can_highlight: bool, annotation: Option<AnnotationFacts>) -> Vec<ContextItem> {
+    use ContextAction as A;
+    let mut items = Vec::new();
+    if can_highlight {
+        items.extend([item(A::Highlight, "Highlight"), item(A::HighlightColor, "Highlight colour ›"), item(A::HighlightAndComment, "Highlight and comment…")]);
+    }
+    if let Some(facts) = annotation {
+        items.push(item(A::EditComment, if facts.has_comment { "Edit comment…" } else { "Add comment…" }));
+        items.push(item(A::ChangeColor, "Change colour ›"));
+        if facts.has_comment {
+            items.push(item(A::CopyComment, "Copy comment"));
+        }
+        items.push(item(A::RemoveHighlight, "Remove highlight"));
+    }
+    items
 }
 
 /// The platform's name for revealing a file in its file manager.
@@ -167,6 +213,12 @@ pub fn context_items(target: &ContextTarget) -> Vec<ContextItem> {
             }
             items
         }
+        ContextTarget::Annotatable { inner, can_highlight, annotation } => {
+            let mut items = annotation_items(*can_highlight, *annotation);
+            items.extend(context_items(inner));
+            items
+        }
+        ContextTarget::HighlightColors { .. } => HighlightColor::ALL.into_iter().map(|color| ContextItem { action: A::PickColor(color), label: color.name(), swatch: Some(color) }).collect(),
     }
 }
 
@@ -189,7 +241,7 @@ const MENU_PADDING: u16 = 1;
 
 /// Outer size (border included) of a menu showing `items`.
 pub fn menu_size(items: &[ContextItem]) -> (u16, u16) {
-    let widest = items.iter().map(|item| unicode_width::UnicodeWidthStr::width(item.label)).max().unwrap_or(0) as u16;
+    let widest = items.iter().map(|item| unicode_width::UnicodeWidthStr::width(item.label) + if item.swatch.is_some() { 2 } else { 0 }).max().unwrap_or(0) as u16;
     (widest + 2 * MENU_PADDING + 2, items.len() as u16 + 2)
 }
 
@@ -392,16 +444,39 @@ impl App {
             Target::SidebarItem(index) => self.sidebar_context_target(*index),
             Target::SidebarBlank if self.editor.mode == Mode::Normal => Some(ContextTarget::SidebarBlank { can_paste: self.can_paste_into(&self.state.config.notes_path()), can_design: self.state.config.general.developer_mode }),
             Target::OutlineItem(index) => self.outline_context_target(*index),
-            Target::ContentItem(_) | Target::InlineImage { .. } => {
-                let target = crate::ui::regions::content_hit_at(self, column, row).map(|hit| self.content_context_target(hit))?;
-                Some(if self.pointer_over_content_selection(row) { ContextTarget::ContentSelected(Box::new(target)) } else { target })
+            Target::ContentItem(_) | Target::InlineImage { .. } | Target::CommentMarker { editor: false } => {
+                let target = match crate::ui::regions::content_hit_at(self, column, row) {
+                    Some(hit) => self.content_context_target(hit),
+                    None => ContextTarget::ContentProse { item: crate::ui::regions::content_item_at(self, row)?.0 },
+                };
+                let over_selection = self.pointer_over_content_selection(row);
+                let annotation = self.content_pos_at(column, row).and_then(|(line, col)| self.annotation_at_source(line, col));
+                let target = self.annotatable(target, over_selection, annotation);
+                Some(if over_selection { ContextTarget::ContentSelected(Box::new(target)) } else { target })
             }
-            Target::Editor => {
-                let link = self.screen_to_editor_coords(column, row).and_then(|(line, col)| self.editor.line(line).and_then(|text| url_at_column(text, col)));
-                Some(ContextTarget::Editor { has_selection: self.editor_has_selection(), can_paste: self.clipboard().get_text().ok().flatten().is_some_and(|text| !text.is_empty()), link })
+            Target::Editor | Target::CommentMarker { editor: true } => {
+                let position = self.screen_to_editor_coords(column, row);
+                let link = position.and_then(|(line, col)| self.editor.line(line).and_then(|text| url_at_column(text, col)));
+                let annotation = position.and_then(|(line, col)| self.annotation_at_source(line, col));
+                let target = ContextTarget::Editor { has_selection: self.editor_has_selection(), can_paste: self.clipboard().get_text().ok().flatten().is_some_and(|text| !text.is_empty()), link };
+                Some(self.annotatable(target, self.editor_has_selection(), annotation))
             }
             _ => None,
         }
+    }
+
+    /// `target` wrapped with the highlight items that apply: highlighting the selection (when `selection` says the
+    /// menu is about it and it holds prose) and the actions on `annotation`. Unchanged when none apply.
+    fn annotatable(&self, target: ContextTarget, selection: bool, annotation: Option<AnnotationRef>) -> ContextTarget {
+        if !self.annotations_available() {
+            return target;
+        }
+        let can_highlight = selection && self.can_highlight_selection();
+        let annotation = annotation.map(|annotation| AnnotationFacts { annotation, has_comment: self.annotation_comment(annotation).is_some() });
+        if !can_highlight && annotation.is_none() {
+            return target;
+        }
+        ContextTarget::Annotatable { inner: Box::new(target), can_highlight, annotation }
     }
 
     /// Whether the note item at screen row `row` shows any of the selected text.
@@ -448,6 +523,8 @@ impl App {
         if self.editor.mode == Mode::Edit {
             let area = self.editor.editor_area;
             let target = ContextTarget::Editor { has_selection: self.editor_has_selection(), can_paste: self.clipboard().get_text().ok().flatten().is_some_and(|text| !text.is_empty()), link: None };
+            let (row, col) = self.editor.cursor();
+            let target = self.annotatable(target, self.editor_has_selection(), self.annotation_at_source(row, col));
             return Some((target, (area.x.saturating_add(4), area.y.saturating_add(2))));
         }
         match self.state.focus {
@@ -474,7 +551,9 @@ impl App {
                 let rect = self.state.content_item_rects.iter().find(|(index, _)| *index == item).map(|(_, rect)| *rect)?;
                 let hit = crate::ui::regions::content_hit_for_item(self, item, true);
                 let target = self.content_context_target(hit);
-                let target = if self.content_has_selection() { ContextTarget::ContentSelected(Box::new(target)) } else { target };
+                let selected = self.content_has_selection();
+                let target = self.annotatable(target, selected, self.annotation_on_content_cursor());
+                let target = if selected { ContextTarget::ContentSelected(Box::new(target)) } else { target };
                 Some((target, (rect.x.saturating_add(4), rect.y)))
             }
         }
@@ -678,6 +757,23 @@ mod tests {
         let folded = context_items(&ContextTarget::OutlineItem { index: 0, fold: Some(true) });
         assert_eq!(folded.iter().map(|item| item.action).collect::<Vec<_>>(), [A::GoToHeading, A::ToggleFold]);
         assert_eq!(folded[1].label, "Unfold");
+    }
+
+    #[test]
+    fn highlight_items_appear_only_where_they_can_run() {
+        use ContextAction as A;
+        let prose = Box::new(ContextTarget::ContentProse { item: 0 });
+        let facts = |has_comment| Some(AnnotationFacts { annotation: AnnotationRef { line: 0, start: 0 }, has_comment });
+        let selected = ContextTarget::ContentSelected(Box::new(ContextTarget::Annotatable { inner: prose.clone(), can_highlight: true, annotation: None }));
+        assert_eq!(actions(&selected), [A::CopySelection, A::Highlight, A::HighlightColor, A::HighlightAndComment, A::EditHere, A::CopyLine]);
+        let commented = ContextTarget::Annotatable { inner: prose.clone(), can_highlight: false, annotation: facts(true) };
+        assert_eq!(actions(&commented), [A::EditComment, A::ChangeColor, A::CopyComment, A::RemoveHighlight, A::EditHere, A::CopyLine]);
+        assert_eq!(context_items(&commented)[0].label, "Edit comment…");
+        let bare = ContextTarget::Annotatable { inner: prose, can_highlight: false, annotation: facts(false) };
+        assert_eq!(actions(&bare), [A::EditComment, A::ChangeColor, A::RemoveHighlight, A::EditHere, A::CopyLine], "no Copy comment without one");
+        assert_eq!(context_items(&bare)[0].label, "Add comment…");
+        let colours = context_items(&ContextTarget::HighlightColors { annotation: None });
+        assert_eq!(colours.iter().map(|item| item.swatch).collect::<Vec<_>>(), HighlightColor::ALL.map(Some));
     }
 
     #[test]

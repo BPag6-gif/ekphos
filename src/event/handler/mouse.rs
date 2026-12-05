@@ -104,10 +104,16 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
         handle_task_view_mouse(app, mouse);
         return;
     }
+    if app.state.dialog == DialogState::AnnotationComment {
+        return;
+    }
     if handle_toolbar_mouse(app, mouse) {
         return;
     }
     if handle_design_mouse(app, mouse) {
+        return;
+    }
+    if app.state.dialog == DialogState::None && handle_annotation_mouse(app, mouse) {
         return;
     }
     if app.editor.mode == Mode::Edit {
@@ -468,6 +474,9 @@ fn canvas_side_at(rect: ratatui::layout::Rect, pointer: ratatui::layout::Positio
 
 pub(super) fn handle_paste_event(app: &mut App, text: String) {
     app.state.keymap.reset_pending();
+    if paste_into_comment_dialog(app, &text) {
+        return;
+    }
     if app.canvas_editor_active() {
         app.canvas_edit_insert(&text);
         return;

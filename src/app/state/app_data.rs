@@ -730,6 +730,8 @@ pub struct DocumentState {
     pub content_selection: Option<ContentSelection>,
     /// The left press being dragged on the note, if any.
     pub content_drag: Option<ContentDrag>,
+    /// Highlights and comments: the comment box, the comment popover, the highlights list, the view undo stack.
+    pub annotations: AnnotationState,
     /// The last left press on the note: when, where, and how many presses in a row (double, triple click).
     pub last_content_click: Option<(std::time::Instant, (u16, u16), u8)>,
     /// 1-based index of the item at the top of the viewport.
@@ -773,6 +775,7 @@ impl DocumentState {
             content_cursor: 0,
             content_selection: None,
             content_drag: None,
+            annotations: AnnotationState::default(),
             last_content_click: None,
             content_scroll_offset: 0,
             content_scroll_rows: (0, 0),

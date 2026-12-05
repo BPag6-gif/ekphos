@@ -253,7 +253,7 @@ pub(super) fn plan(line: &str, width: u16, max_rows: u16) -> Option<BigHeadingPl
     if avail < MIN_TEXT_CELLS || max_lines == 0 {
         return None;
     }
-    let lines = wrap(text, tier, avail, max_lines);
+    let lines = wrap(&crate::core::annotations::visible_text(text), tier, avail, max_lines);
     if lines.is_empty() {
         return None;
     }

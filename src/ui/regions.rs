@@ -40,6 +40,12 @@ pub enum Target {
     ContentBlank,
     /// A thumbnail inside a rendered item.
     InlineImage { item: usize, selection: usize },
+    /// The comment marker after a commented highlight, in the note or (with `editor`) the live editor.
+    CommentMarker { editor: bool },
+    /// A row of the highlights list in the outline pane (index into `App::annotation_entries`).
+    AnnotationRow(usize),
+    /// The open comment popover.
+    AnnotationPopover,
     /// The text editor.
     Editor,
     FooterButton(FooterButton),
@@ -87,6 +93,8 @@ impl Target {
             | Self::ToolbarDropdownItem(_)
             | Self::OutlineItem(_)
             | Self::InlineImage { .. }
+            | Self::CommentMarker { .. }
+            | Self::AnnotationRow(_)
             | Self::FooterButton(_)
             | Self::SettingsRow(_)
             | Self::ChangelogLink(_)
@@ -109,7 +117,7 @@ impl Target {
             | Self::PropertiesClose => PointerShape::Pointer,
             Self::DesignCanvas => PointerShape::Crosshair,
             Self::Editor | Self::ContentItem(_) => PointerShape::Text,
-            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::ToolbarDropdown | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::Backdrop => PointerShape::Default,
+            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::ToolbarDropdown | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::AnnotationPopover | Self::Backdrop => PointerShape::Default,
         }
     }
 }
@@ -288,6 +296,9 @@ fn register_all(app: &App, regions: &mut ClickRegions, screen: Rect) {
         regions.register(screen, Target::Backdrop);
         register_modal(app, regions);
     }
+    if let Some(popover) = app.document.annotations.popover.as_ref().filter(|_| !overlay_modal) {
+        regions.register(popover.area, Target::AnnotationPopover);
+    }
     if let Some(menu) = app.state.context_menu.as_ref() {
         regions.register(screen, Target::Backdrop);
         regions.register(menu.area, Target::ContextMenu);
@@ -336,7 +347,13 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
         }
     }
     let outline = app.state.outline_area;
-    if outline.width > 0 {
+    if outline.width > 0 && app.annotation_list_shown() {
+        // The highlights list: its rows jump to their highlight in the note and in the editor alike.
+        regions.register(outline, Target::OutlineBlank);
+        for (index, rect) in &app.document.annotations.list_rects {
+            regions.register(*rect, Target::AnnotationRow(*index));
+        }
+    } else if outline.width > 0 {
         regions.register(outline, Target::OutlineBlank);
         if normal {
             let top = outline.y.saturating_add(1);
@@ -353,6 +370,7 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
     }
     if !normal {
         regions.register(app.editor.editor_area, Target::Editor);
+        register_comment_markers(app, regions, true);
         return;
     }
     match app.active_document_kind() {
@@ -373,6 +391,7 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
             for image in &app.state.inline_image_rects {
                 regions.register(image.rect, Target::InlineImage { item: image.item_index, selection: image.selection_index });
             }
+            register_comment_markers(app, regions, false);
         }
         Some(VaultFileKind::Base) => {
             let base = &app.structured.base;
@@ -413,6 +432,15 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
                 }
                 CanvasOverlay::None => {}
             }
+        }
+    }
+}
+
+/// The comment markers drawn in the last frame (one cell each), on top of the text they follow.
+fn register_comment_markers(app: &App, regions: &mut ClickRegions, editor: bool) {
+    for ((x, y), in_editor) in &app.document.annotations.marker_cells {
+        if *in_editor == editor {
+            regions.register(Rect::new(*x, *y, 1, 1), Target::CommentMarker { editor });
         }
     }
 }

@@ -148,6 +148,11 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
             }
             return Ok(false);
         }
+        DialogState::AnnotationComment => {
+            app.state.keymap.reset_pending();
+            handle_comment_dialog_key(app, key);
+            return Ok(false);
+        }
         DialogState::None => {}
     }
     if app.state.show_welcome {
@@ -180,6 +185,10 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         return Ok(false);
     }
     if handle_design_key(app, key) {
+        app.state.keymap.reset_pending();
+        return Ok(false);
+    }
+    if handle_popover_key(app, key) {
         app.state.keymap.reset_pending();
         return Ok(false);
     }

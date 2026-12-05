@@ -100,6 +100,9 @@ impl ItemMetrics<'_> {
                     }
                 }
                 let (prose_source, prefix_len) = unordered_list_parts(&line).map_or((line.as_str(), 4), |(indent, body)| (body, 4 + indent.len()));
+                // Highlight markers and comments take no room once drawn.
+                let visible = crate::core::annotations::may_have_annotations(prose_source).then(|| crate::core::annotations::visible_text(prose_source));
+                let prose_source = visible.as_deref().unwrap_or(prose_source);
                 if !inline_math.is_empty() {
                     let mut spans = vec![Span::raw("  ")];
                     if let Some((indent, body)) = unordered_list_parts(&line) {
@@ -137,7 +140,8 @@ impl ItemMetrics<'_> {
                     return self.inline_math_height(spans, inline_math);
                 }
                 if self.inline_image_count(index) == 0 {
-                    self.prose_height(&inline_math_layout_source(text, inline_math), 6 + *indent as usize)
+                    let visible = crate::core::annotations::may_have_annotations(text).then(|| crate::core::annotations::visible_text(text));
+                    self.prose_height(&inline_math_layout_source(visible.as_deref().unwrap_or(text), inline_math), 6 + *indent as usize)
                 } else {
                     let prose = inline_prose_text_with_math(text, theme, inline_math);
                     self.prose_height(&prose, 6 + *indent as usize)

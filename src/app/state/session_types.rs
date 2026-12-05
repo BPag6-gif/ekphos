@@ -100,6 +100,8 @@ pub enum DialogState {
     EditorModeSelector,
     DiagramViewer,
     Properties,
+    /// The comment box of a highlight (`document.annotations.dialog`).
+    AnnotationComment,
 }
 
 /// State for the theme selector modal (opened with Ctrl+T). Live-previews the
