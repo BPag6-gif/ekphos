@@ -71,6 +71,9 @@ impl Editor {
     /// character so the cell under the cursor is part of the range.
     pub(super) fn effective_selection_range(&self) -> Option<(Position, Position)> {
         let (start, end) = self.cursor.selection_range()?;
+        if let (true, Some(live)) = (self.pointer_selection, self.live_rows()) {
+            return Some(self.live_pointer_range(live, start, end));
+        }
         if self.inclusive_selection {
             let line_len = self.buffer.line(end.row).map(|l| l.chars().count()).unwrap_or(0);
             let end = Position { row: end.row, col: (end.col + 1).min(line_len) };
@@ -78,6 +81,22 @@ impl Editor {
         } else {
             Some((start, end))
         }
+    }
+
+    /// A pointer selection over the rendered live view, as a terminal makes one: the characters under the pointer
+    /// at both ends are selected (`last` is the later one, included); starting at or before the first rendered
+    /// character of a line starts at the line's beginning (list and heading markers come along), and reaching its
+    /// last rendered character takes the rest of the line (closing `**`, `](url)`).
+    fn live_pointer_range(&self, live: &LiveRows, mut start: Position, last: Position) -> (Position, Position) {
+        let line_len = |row: usize| self.buffer.line(row).map_or(0, |line| line.chars().count());
+        let mut end = Position { row: last.row, col: (last.col + 1).min(line_len(last.row)) };
+        if live.line_extent(start.row).is_some_and(|(first, _)| start.col <= first) {
+            start.col = 0;
+        }
+        if live.line_extent(last.row).is_some_and(|(_, shown_last)| last.col >= shown_last) {
+            end.col = line_len(last.row);
+        }
+        (start, end)
     }
 
     pub fn selected_text(&self) -> Option<String> {

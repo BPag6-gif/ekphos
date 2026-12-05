@@ -162,12 +162,13 @@ fn dragging_over_the_note_copies_the_markdown_of_the_range_and_paints_it() {
     let from = fixture.find("bold");
     let to = fixture.find("end");
     fixture.drag(from, to);
-    assert_eq!(fixture.clipboard(), "bold** and [link](http://x.test) ", "hidden markup and the link target are part of the source range");
+    assert_eq!(fixture.clipboard(), "bold** and [link](http://x.test) e", "hidden markup and the link target are part of the source range, and the cell under the pointer is included");
     let selected = selection_bg(&fixture);
     assert_eq!(fixture.bg(from), selected, "the first selected cell is painted");
     let link = fixture.find("link");
     assert_eq!(fixture.bg(link), selected, "the link label is painted");
-    assert_ne!(fixture.bg(to), selected, "the end of the range is exclusive");
+    assert_eq!(fixture.bg(to), selected, "the cell under the pointer at the end is selected");
+    assert_ne!(fixture.bg((to.0 + 1, to.1)), selected, "and the next one is not");
     let before = fixture.find("Plain");
     assert_ne!(fixture.bg(before), selected, "text before the range is untouched");
 }
@@ -178,15 +179,15 @@ fn view_selection_covers_headings_lists_quotes_and_code_fences() {
     let from = fixture.find("TITLE");
     let to = fixture.past_end_of("TITLE");
     fixture.drag(from, to);
-    assert_eq!(fixture.clipboard(), "Title here", "a heading, without its marker when the drag starts on the text");
+    assert_eq!(fixture.clipboard(), "# Title here", "a heading: starting on its first character takes the marker");
     let from = fixture.find("list");
     let to = fixture.find("second");
     fixture.drag(from, to);
-    assert_eq!(fixture.clipboard(), "list *item* one\n- ", "a list across two items");
+    assert_eq!(fixture.clipboard(), "- list *item* one\n- s", "a list across two items");
     let from = fixture.find("quoted");
     let to = fixture.past_end_of("quoted");
     fixture.drag(from, to);
-    assert_eq!(fixture.clipboard(), "quoted text here");
+    assert_eq!(fixture.clipboard(), "> quoted text here");
     let from = fixture.find("let");
     let to = fixture.past_end_of("let");
     fixture.drag(from, to);
@@ -195,7 +196,7 @@ fn view_selection_covers_headings_lists_quotes_and_code_fences() {
     let from = fixture.find("let");
     let to = fixture.find("quoted");
     fixture.drag(from, to);
-    assert_eq!(fixture.clipboard(), "quoted text here\n\n```rust\n", "the range is the same whichever way it was dragged");
+    assert_eq!(fixture.clipboard(), "> quoted text here\n\n```rust\nl", "backwards: the cell under the original press is included too");
 }
 
 #[test]
@@ -237,13 +238,13 @@ fn keys_copy_and_clear_the_note_selection() {
     fixture.drag(from, to);
     fixture.app.clipboard().set_text("other").unwrap();
     fixture.key(KeyCode::Char('c'), KeyModifiers::CONTROL);
-    assert_eq!(fixture.clipboard(), "quoted text here", "Ctrl+C copies the selection");
+    assert_eq!(fixture.clipboard(), "> quoted text here", "Ctrl+C copies the selection");
     fixture.app.clipboard().set_text("other").unwrap();
     fixture.key(KeyCode::Char('c'), KeyModifiers::SUPER);
-    assert_eq!(fixture.clipboard(), "quoted text here", "so does Cmd+C where the terminal sends it");
+    assert_eq!(fixture.clipboard(), "> quoted text here", "so does Cmd+C where the terminal sends it");
     fixture.app.clipboard().set_text("other").unwrap();
     fixture.key(KeyCode::Char('y'), KeyModifiers::NONE);
-    assert_eq!(fixture.clipboard(), "quoted text here");
+    assert_eq!(fixture.clipboard(), "> quoted text here");
     assert!(fixture.app.content_has_selection(), "copying keeps the selection");
     fixture.key(KeyCode::Esc, KeyModifiers::NONE);
     assert!(!fixture.app.content_has_selection(), "Esc drops it");
@@ -273,7 +274,61 @@ fn the_note_context_menu_offers_copy_only_over_a_selection() {
     fixture.app.clipboard().set_text("other").unwrap();
     let ContextTarget::ContentSelected(inner) = fixture.app.state.context_menu.as_ref().unwrap().target.clone() else { panic!("a selected target") };
     run_context_action(&mut fixture.app, ContextTarget::ContentSelected(inner), ContextAction::CopySelection);
-    assert_eq!(fixture.clipboard(), "quoted text here");
+    assert_eq!(fixture.clipboard(), "> quoted text here");
+}
+
+const MARKUP_NOTE: &str = "# Head\n\nsee **bold** now\n\nsee **strong**\n\n1. one\n2. [two](http://x.test)\n\n- [ ] done thing\n";
+
+/// The cell of the `nth` character of `needle`.
+fn char_cell(fixture: &SelApp, needle: &str, nth: usize) -> (u16, u16) {
+    let (x, y) = fixture.find(needle);
+    (x + nth as u16, y)
+}
+
+#[test]
+fn the_end_cell_is_part_of_the_selection_in_both_directions() {
+    let mut fixture = SelApp::new(MARKUP_NOTE, 40, Pane::Note);
+    let (first, last) = (fixture.find("bold"), char_cell(&fixture, "bold", 3));
+    fixture.drag(first, last);
+    assert_eq!(fixture.clipboard(), "bold", "dragging across a word onto its last letter copies the word");
+    let selected = selection_bg(&fixture);
+    assert_eq!((fixture.bg(first), fixture.bg(last)), (selected, selected), "painted exactly as copied");
+    assert_ne!(fixture.bg((last.0 + 1, last.1)), selected);
+    assert_ne!(fixture.bg((first.0 - 1, first.1)), selected);
+    fixture.drag(last, first);
+    assert_eq!(fixture.clipboard(), "bold", "backwards, the cell under the original press is included");
+    assert_eq!((fixture.bg(first), fixture.bg(last)), (selected, selected));
+}
+
+#[test]
+fn a_selection_reaching_the_edges_of_a_line_takes_the_markup_with_it() {
+    let mut fixture = SelApp::new(MARKUP_NOTE, 40, Pane::Note);
+    // Starting on the first character of a line and ending on its last rendered one: the whole source line.
+    let to = char_cell(&fixture, "strong", 5);
+    let from = fixture.find_nth("see", 1);
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), "see **strong**", "the closing ** is part of the last rendered word");
+    // Ending on the last rendered character of a word mid-line does not.
+    let (from, to) = (fixture.find_nth("see", 0), char_cell(&fixture, "bold", 3));
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), "see **bold", "mid-line ends are exact");
+    // Heading, ordered list, link and task markers all come along.
+    let (from, to) = (fixture.find("HEAD"), fixture.past_end_of("HEAD"));
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), "# Head");
+    let (from, to) = (fixture.find("two"), fixture.past_end_of("two"));
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), "two](http://x.test)", "starting mid-line is exact at the start, and the end takes the link's target");
+    let (from, to) = (fixture.find("2."), fixture.past_end_of("two"));
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), "2. [two](http://x.test)", "an ordered list number is the line's first rendered character");
+    let (from, to) = (fixture.find("done"), fixture.past_end_of("done"));
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), "- [ ] done thing");
+    // Several lines copy as clean Markdown, ending on the last character of the last line.
+    let (from, to) = (fixture.find("HEAD"), char_cell(&fixture, "one", 2));
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), "# Head\n\nsee **bold** now\n\nsee **strong**\n\n1. one");
 }
 
 /// Forty one-row paragraphs, so a short pane has to scroll to reach the end.
@@ -350,13 +405,38 @@ fn live_drag_selects_across_rendered_and_source_blocks_and_copies_the_source() {
     let from = fixture.find("Heading");
     let to = fixture.find("task item");
     fixture.drag(from, to);
-    assert_eq!(fixture.clipboard(), "Heading two\n\nSome **bold** text\n\n- item one\n- [ ] ", "the source between the two cells, markup included");
+    assert_eq!(fixture.clipboard(), "## Heading two\n\nSome **bold** text\n\n- item one\n- [ ] t", "the source between the two cells, markup included");
     let rows: Vec<String> = (fixture.area().y..fixture.area().bottom()).map(|y| fixture.row_text(y)).collect();
     assert!(rows.iter().any(|row| row.contains("Some bold text")) && rows.iter().all(|row| !row.contains("**bold**")), "the blocks stay rendered under the selection: {rows:#?}");
     let selected = selection_bg(&fixture);
     assert_eq!(fixture.bg(fixture.find("Some")), selected, "rendered cells in the range are painted");
     assert_eq!(fixture.bg(fixture.find("item one")), selected);
-    assert_ne!(fixture.bg(fixture.find("task item")), selected, "the end of the range is exclusive");
+    assert_eq!(fixture.bg(fixture.find("task item")), selected, "the cell under the pointer at the end is selected");
+    let after = fixture.find("task item");
+    assert_ne!(fixture.bg((after.0 + 1, after.1)), selected, "and the next one is not");
+}
+
+#[test]
+fn live_selection_includes_the_end_cell_and_the_markup_at_the_edges_of_lines() {
+    let mut fixture = SelApp::new(LIVE_NOTE, 24, Pane::Live);
+    let (first, last) = (fixture.find("bold"), char_cell(&fixture, "bold", 3));
+    fixture.drag(first, last);
+    assert_eq!(fixture.clipboard(), "bold", "the cell under the pointer is included");
+    let selected = selection_bg(&fixture);
+    assert_eq!((fixture.bg(first), fixture.bg(last)), (selected, selected), "painted as copied");
+    assert_ne!(fixture.bg((last.0 + 1, last.1)), selected);
+    fixture.drag(last, first);
+    assert_eq!(fixture.clipboard(), "bold", "backwards too");
+    // Whole lines: from the first rendered character to the last one takes the markers and closers.
+    let (from, to) = (fixture.find("item one"), char_cell(&fixture, "item one", 7));
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), "- item one");
+    let (from, to) = (fixture.find("Some"), char_cell(&fixture, "text", 3));
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), "Some **bold** text");
+    let (from, to) = (fixture.find("Heading"), fixture.past_end_of("task item"));
+    fixture.drag(from, to);
+    assert_eq!(fixture.clipboard(), LIVE_NOTE.trim_end(), "the heading marker to the end of the last line");
 }
 
 #[test]
@@ -364,11 +444,11 @@ fn live_typing_after_a_pointer_selection_replaces_the_selected_source() {
     let mut fixture = SelApp::new(LIVE_NOTE, 24, Pane::Live);
     let (from, to) = (fixture.find("Some"), fixture.find("text"));
     fixture.drag(from, to);
-    assert_eq!(fixture.clipboard(), "Some **bold** ");
+    assert_eq!(fixture.clipboard(), "Some **bold** t");
     assert!(fixture.app.editor.is_pointer_selection());
     fixture.key(KeyCode::Char('Z'), KeyModifiers::SHIFT);
     assert!(!fixture.app.editor.has_selection() && !fixture.app.editor.is_pointer_selection());
-    assert_eq!(fixture.app.editor.line(2), Some("Ztext"));
+    assert_eq!(fixture.app.editor.line(2), Some("Zext"));
 }
 
 #[test]

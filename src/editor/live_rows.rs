@@ -131,6 +131,17 @@ impl LiveRows {
         self.prefix.get(line).copied().unwrap_or_else(|| self.prefix.last().copied().unwrap_or(0))
     }
 
+    /// The first and last source column of source line `line` that a rendered row draws as characters, or `None`
+    /// when `line` is source text (not in a rendered block) or draws none.
+    pub fn line_extent(&self, line: usize) -> Option<(usize, usize)> {
+        let block = &self.targets[..self.targets.partition_point(|block| block.start <= line)].last()?;
+        let relative = line - block.start;
+        let mut rows = block.rows.iter().filter(|row| row.line == relative);
+        let first = rows.clone().find_map(|row| row.map.runs.first())?;
+        let last = rows.rfind(|row| !row.map.runs.is_empty()).and_then(|row| row.map.runs.last())?;
+        Some((first.col as usize, (last.col + u32::from(last.chars).saturating_sub(1)) as usize))
+    }
+
     /// The source position behind rendered row `row` of unit `line`, or `None` when `line` is not the first
     /// line of a rendered block (it is source text).
     pub fn target(&self, line: usize, row: usize) -> Option<ResolvedRow<'_>> {

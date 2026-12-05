@@ -21,20 +21,27 @@ const EDGE_ROWS: u16 = 2;
 /// Presses closer together than this, on the same cell, count as a double or triple click.
 const MULTI_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
 
-/// A selection in the source of the active document.
+/// A selection in the source of the active document, as a terminal makes one: `anchor` and `head` are the
+/// characters under the pointer when the drag began and where it is now, and both are part of the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContentSelection {
     pub anchor: SourcePos,
     pub head: SourcePos,
     /// `document_generation` the positions belong to; a changed document drops the selection.
     pub generation: u64,
+    /// Exactly the characters from `anchor` to `head` (a double or triple click), without extending to the
+    /// ends of lines (see [`App::content_selection_range`]).
+    pub exact: bool,
 }
 
 impl ContentSelection {
-    /// The selected span as `(start, end)` (end exclusive), or `None` when it is empty.
-    pub fn range(&self) -> Option<(SourcePos, SourcePos)> {
-        let (start, end) = if self.anchor <= self.head { (self.anchor, self.head) } else { (self.head, self.anchor) };
-        (start != end).then_some((start, end))
+    /// The characters from the earlier to the later of the two ends, as `(start, last)` (`last` included).
+    pub fn ordered(&self) -> (SourcePos, SourcePos) {
+        if self.anchor <= self.head {
+            (self.anchor, self.head)
+        } else {
+            (self.head, self.anchor)
+        }
     }
 }
 
@@ -85,13 +92,43 @@ fn word_bounds(line: &str, col: usize) -> (usize, usize) {
 }
 
 impl App {
-    /// The selected source span of the note, `(start, end)` with `end` exclusive; `None` without a live selection.
-    pub fn content_selection_range(&self) -> Option<(SourcePos, SourcePos)> {
-        self.document.content_selection.filter(|selection| selection.generation == self.document.document_generation).and_then(|selection| selection.range())
+    fn live_content_selection(&self) -> Option<ContentSelection> {
+        self.document.content_selection.filter(|selection| selection.generation == self.document.document_generation)
     }
 
+    /// The first and last source column the rendered line `line` shows a character of.
+    fn content_line_extent(&self, line: usize) -> Option<(usize, usize)> {
+        let index = self.document.content_items.iter().position(|item| !matches!(item, ContentItem::TagBadges) && item.source_line() == line)?;
+        crate::ui::view_line_extent(self, index, self.state.content_area.width)
+    }
+
+    /// The selected source span of the note, `(start, end)` with `end` exclusive; `None` without a selection.
+    ///
+    /// Both characters under the pointer are included. A selection that starts at or before the first rendered
+    /// character of its line starts at the beginning of the source line (so its `# `, `- `, `> `, `1. `, `- [ ] `
+    /// is copied), and one that reaches the last rendered character of its line takes the rest of the line
+    /// (closing `**`, the `](url)` of a link, ...), so whole lines copy as clean Markdown.
+    pub fn content_selection_range(&self) -> Option<(SourcePos, SourcePos)> {
+        let selection = self.live_content_selection()?;
+        let document = self.document.active_document.as_ref()?;
+        let line_len = |line: usize| document.line(line).map_or(0, |text| text.chars().count());
+        let (mut start, last) = selection.ordered();
+        let mut end = (last.0, (last.1 + 1).min(line_len(last.0)));
+        if !selection.exact {
+            if self.content_line_extent(start.0).is_some_and(|(first, _)| start.1 <= first) {
+                start.1 = 0;
+            }
+            if self.content_line_extent(last.0).is_some_and(|(_, shown_last)| last.1 >= shown_last) {
+                end.1 = line_len(last.0);
+            }
+        }
+        (start != end).then_some((start, end))
+    }
+
+    /// Whether anything is selected (cheap: no rendering, unlike [`Self::content_selection_range`]).
     pub fn content_has_selection(&self) -> bool {
-        self.content_selection_range().is_some()
+        let Some(selection) = self.live_content_selection() else { return false };
+        selection.anchor != selection.head || self.document.active_document.as_ref().is_some_and(|document| document.line(selection.anchor.0).is_some_and(|text| text.chars().count() > selection.anchor.1))
     }
 
     pub fn clear_content_selection(&mut self) {
@@ -175,7 +212,7 @@ impl App {
             drag.anchor = Some((line, start));
             drag.pending = None;
             drag.moved = true;
-            self.document.content_selection = Some(ContentSelection { anchor: (line, start), head: (line, end), generation: self.document.document_generation });
+            self.document.content_selection = Some(ContentSelection { anchor: (line, start), head: (line, end.saturating_sub(1).max(start)), generation: self.document.document_generation, exact: true });
         }
         self.document.content_drag = Some(drag);
     }
@@ -203,7 +240,7 @@ impl App {
         let (pointer, anchor) = (drag.pointer, drag.anchor);
         let Some(head) = self.content_pos_at(pointer.0, pointer.1) else { return };
         let anchor = self.document.content_selection.map_or(anchor.unwrap_or(head), |selection| selection.anchor);
-        self.document.content_selection = Some(ContentSelection { anchor, head, generation: self.document.document_generation });
+        self.document.content_selection = Some(ContentSelection { anchor, head, generation: self.document.document_generation, exact: false });
     }
 
     /// The button went up. Returns the press's click when the pointer never moved; otherwise copies the selection.
@@ -264,19 +301,19 @@ mod tests {
     }
 
     #[test]
+    fn the_ends_are_ordered_whichever_way_the_drag_went() {
+        let forwards = ContentSelection { anchor: (3, 4), head: (5, 0), generation: 0, exact: false };
+        let backwards = ContentSelection { anchor: (5, 0), head: (3, 4), generation: 0, exact: false };
+        assert_eq!(forwards.ordered(), ((3, 4), (5, 0)));
+        assert_eq!(backwards.ordered(), forwards.ordered());
+    }
+
+    #[test]
     fn double_click_selects_the_run_of_the_same_kind_of_character() {
         assert_eq!(word_bounds("say **bold_word**!", 7), (6, 15));
         assert_eq!(word_bounds("say **bold_word**!", 3), (3, 4));
         assert_eq!(word_bounds("say **bold_word**!", 4), (4, 6));
         assert_eq!(word_bounds("abc", 99), (0, 3));
         assert_eq!(word_bounds("", 0), (0, 0));
-    }
-
-    #[test]
-    fn an_empty_selection_has_no_range_and_the_range_is_ordered() {
-        let selection = ContentSelection { anchor: (3, 4), head: (3, 4), generation: 0 };
-        assert_eq!(selection.range(), None);
-        let backwards = ContentSelection { anchor: (5, 0), head: (3, 9), generation: 0 };
-        assert_eq!(backwards.range(), Some(((3, 9), (5, 0))));
     }
 }

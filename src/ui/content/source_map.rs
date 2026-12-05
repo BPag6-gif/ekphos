@@ -115,6 +115,17 @@ pub(crate) fn view_source_position(app: &App, item_index: usize, item_width: u16
     with_view_item(app, item_index, item_width, |cx, inputs| item_source_position(cx, item_index, inputs, row, x))?
 }
 
+/// The first and last source column of item `item_index` that are drawn as characters (hidden markup and
+/// decorations have none), over all the rows of the item. `None` when the item draws no source characters.
+pub(crate) fn view_line_extent(app: &App, item_index: usize, width: u16) -> Option<(usize, usize)> {
+    with_view_item(app, item_index, width, |cx, inputs| {
+        let maps = item_row_maps(cx, item_index, inputs);
+        let first = maps.iter().find_map(|map| map.runs.first())?;
+        let last = maps.iter().rev().find_map(|map| map.runs.last())?;
+        Some((first.col as usize, (last.col + u32::from(last.chars).saturating_sub(1)) as usize))
+    })?
+}
+
 /// Which cells of rendered item `item_index` are inside the source range `[start, end)` (`(line, column)`
 /// pairs), as one `width`-long mask per screen row of the item, top to bottom. Costs one render of the item.
 pub(crate) fn view_selected_cells(app: &App, item_index: usize, width: u16, start: (usize, usize), end: (usize, usize)) -> Option<Vec<Vec<bool>>> {

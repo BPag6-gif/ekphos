@@ -44,7 +44,7 @@ pub use live::{live_editor_active, prepare_live_editor, render_live_editor, Live
 use metrics::*;
 use search_highlights::*;
 use selection_paint::*;
-pub(crate) use source_map::{view_selected_cells, view_source_position};
+pub(crate) use source_map::{view_line_extent, view_selected_cells, view_source_position};
 pub(crate) use tables::cell_visible_width;
 use tables::*;
 pub(crate) use wrapping::content_item_click_col;
