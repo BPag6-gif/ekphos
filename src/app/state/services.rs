@@ -48,6 +48,7 @@ impl App {
             || self.image_has_background_work()
             || self.syntax_service_status() == crate::syntax_service::SyntaxServiceStatus::Loading
             || self.editor.mouse_button_held
+            || self.content_drag_active()
             || self.is_content_search_in_progress()
             || self.search.indexing_in_progress
             || self.graph_has_background_work()
@@ -58,7 +59,7 @@ impl App {
             || design_pending.is_some();
         let poll_timeout = if highlight_work || base_work {
             std::time::Duration::from_millis(1)
-        } else if self.editor.mouse_button_held {
+        } else if self.editor.mouse_button_held || self.content_drag_active() {
             std::time::Duration::from_millis(33)
         } else if structured_work {
             std::time::Duration::from_millis(250)

@@ -3,11 +3,34 @@ use super::*;
 impl Editor {
     pub fn start_selection(&mut self) {
         self.cursor.start_selection();
+        self.pointer_selection = false;
     }
 
     pub fn cancel_selection(&mut self) {
         self.cursor.cancel_selection();
         self.inclusive_selection = false;
+        self.pointer_selection = false;
+    }
+
+    /// Mark the current selection as made with the pointer (call after `start_selection`).
+    pub fn set_pointer_selection(&mut self, pointer: bool) {
+        self.pointer_selection = pointer && self.cursor.has_selection();
+    }
+
+    /// Whether the selection comes from a mouse drag (and so is shown over the rendered live view).
+    pub fn is_pointer_selection(&self) -> bool {
+        self.pointer_selection && self.cursor.has_selection()
+    }
+
+    /// The selection as copy and rendering see it (an inclusive Visual selection takes in the cell under the cursor).
+    pub fn selected_range(&self) -> Option<(Position, Position)> {
+        self.effective_selection_range()
+    }
+
+    /// Put the selected text on the system clipboard (the clipboard port only: the editor's own register that
+    /// `p` pastes from is left alone). False when nothing is selected or the port refused it.
+    pub fn copy_selection_to_port(&self) -> bool {
+        self.selected_text().filter(|text| !text.is_empty()).is_some_and(|text| self.clipboard_port.set_text(&text).is_ok())
     }
 
     pub fn has_selection(&self) -> bool {

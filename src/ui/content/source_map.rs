@@ -83,16 +83,9 @@ pub(super) fn item_source_position(cx: &MapContext<'_>, index: usize, inputs: It
     Some((line, col.min(line_len)))
 }
 
-/// Where `(row, x)` of rendered item `item_index` of the read-only note points in the source: `(source line,
-/// character column)`. `item_width` is the width of the rect the item is drawn in, `row` counts from the
-/// item's first screen row and `x` from its left edge (the note view draws item text from there, after the
-/// 2-column marker). Hidden markup, bullets, bars, checkboxes, wide characters, wrapped rows, big headings,
-/// quotes and table cells are all resolved from the item's own renderer (see the module docs), so selecting
-/// text in the note view can anchor on the exact source character. Items with nothing to map (images,
-/// dividers, math, diagrams) resolve to the start of their text. Meant for one call per mouse event: it
-/// renders only the one item.
-#[allow(dead_code)] // consumed by text selection in the read-only note view (follow-up)
-pub(crate) fn view_source_position(app: &App, item_index: usize, item_width: u16, row: usize, x: usize) -> Option<(usize, usize)> {
+/// Run `with` on the mapping context of item `item_index` of the read-only note drawn `item_width` cells wide.
+/// Renders only that one item (see the module docs); meant for a few calls per mouse event or frame.
+fn with_view_item<R>(app: &App, item_index: usize, item_width: u16, with: impl FnOnce(&MapContext<'_>, ItemInputs<'_>) -> R) -> Option<R> {
     let document = app.document.active_document.as_ref()?;
     let items = &app.document.content_items;
     let item = items.get(item_index)?;
@@ -107,7 +100,39 @@ pub(crate) fn view_source_position(app: &App, item_index: usize, item_width: u16
     let text_height = metrics.text_height(item_index, item, &inline_math);
     let height = metrics.item_height(item_index, item, text_height, ItemExtras { details_open: true, ..ItemExtras::default() });
     let cx = MapContext { app, theme, document, items, tables: &app.document.document_tables, link_ranges: &app.document.document_link_ranges, width: item_width, big_headings, quote_indent };
-    item_source_position(&cx, item_index, ItemInputs { inline_math: &inline_math, height, text_height }, row, x)
+    Some(with(&cx, ItemInputs { inline_math: &inline_math, height, text_height }))
+}
+
+/// Where `(row, x)` of rendered item `item_index` of the read-only note points in the source: `(source line,
+/// character column)`. `item_width` is the width of the rect the item is drawn in, `row` counts from the
+/// item's first screen row and `x` from its left edge (the note view draws item text from there, after the
+/// 2-column marker). Hidden markup, bullets, bars, checkboxes, wide characters, wrapped rows, big headings,
+/// quotes and table cells are all resolved from the item's own renderer (see the module docs), so selecting
+/// text in the note view can anchor on the exact source character. Items with nothing to map (images,
+/// dividers, math, diagrams) resolve to the start of their text. Meant for one call per mouse event: it
+/// renders only the one item.
+pub(crate) fn view_source_position(app: &App, item_index: usize, item_width: u16, row: usize, x: usize) -> Option<(usize, usize)> {
+    with_view_item(app, item_index, item_width, |cx, inputs| item_source_position(cx, item_index, inputs, row, x))?
+}
+
+/// Which cells of rendered item `item_index` are inside the source range `[start, end)` (`(line, column)`
+/// pairs), as one `width`-long mask per screen row of the item, top to bottom. Costs one render of the item.
+pub(crate) fn view_selected_cells(app: &App, item_index: usize, width: u16, start: (usize, usize), end: (usize, usize)) -> Option<Vec<Vec<bool>>> {
+    with_view_item(app, item_index, width, |cx, inputs| {
+        let item = cx.items.get(item_index)?;
+        let line = item.source_line();
+        let line_len = cx.document.line(line).map_or(0, |text| text.chars().count());
+        let fallback = item_text_col(cx.document, item);
+        let maps = item_row_maps(cx, item_index, inputs);
+        let rows = usize::from(inputs.height);
+        Some((0..rows).map(|row| {
+            let map = maps.get(row).or(maps.last());
+            (0..usize::from(width)).map(|x| {
+                let col = map.and_then(|map| map.col_at(x)).unwrap_or(fallback).min(line_len);
+                (start..end).contains(&(line, col))
+            }).collect()
+        }).collect())
+    })?
 }
 
 /// Rows of an item taller than this are not mapped (a runaway scratch buffer helps nobody).

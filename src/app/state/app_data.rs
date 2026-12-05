@@ -726,6 +726,12 @@ pub struct DocumentState {
     /// Wheel notches waiting for the next frame, which moves the viewport and pulls the cursor into it.
     pub content_wheel: crate::ui::row_viewport::WheelQueue,
     pub content_cursor: usize,
+    /// The text selected in the rendered note, in source coordinates (see `content_selection`).
+    pub content_selection: Option<ContentSelection>,
+    /// The left press being dragged on the note, if any.
+    pub content_drag: Option<ContentDrag>,
+    /// The last left press on the note: when, where, and how many presses in a row (double, triple click).
+    pub last_content_click: Option<(std::time::Instant, (u16, u16), u8)>,
     /// 1-based index of the item at the top of the viewport.
     pub content_scroll_offset: usize,
     /// `(content_scroll_offset it belongs to, rows clipped off the top of that item)`. Ignored when the
@@ -765,6 +771,9 @@ impl DocumentState {
             content_viewport_pinned: false,
             content_wheel: Default::default(),
             content_cursor: 0,
+            content_selection: None,
+            content_drag: None,
+            last_content_click: None,
             content_scroll_offset: 0,
             content_scroll_rows: (0, 0),
             content_cursor_anchor: None,
@@ -808,6 +817,7 @@ pub struct EditorSession {
     pub mouse_button_held: bool,
     pub mouse_drag_start: Option<(u16, u16)>,
     pub last_mouse_y: u16,
+    pub last_mouse_x: u16,
     pub editor_area: Rect,
     pub block_accent: Color,
     pub wiki_autocomplete: WikiAutocompleteState,
@@ -840,6 +850,7 @@ impl EditorSession {
             pending_operator: None,
             pending_delete: None,
             mouse_button_held: false,
+            last_mouse_x: 0,
             mouse_drag_start: None,
             last_mouse_y: 0,
             editor_area: Rect::default(),

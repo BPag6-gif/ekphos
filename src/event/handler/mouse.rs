@@ -146,6 +146,7 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                 }
             }
             MouseEventKind::Down(MouseButton::Left) => {
+                app.clear_content_selection();
                 let in_sidebar_area = app.state.sidebar_area.width > 0 && mouse_x >= app.state.sidebar_area.x && mouse_x < app.state.sidebar_area.x + app.state.sidebar_area.width && mouse_y >= app.state.sidebar_area.y && mouse_y < app.state.sidebar_area.y + app.state.sidebar_area.height;
                 let in_outline_area = app.state.outline_area.width > 0 && mouse_x >= app.state.outline_area.x && mouse_x < app.state.outline_area.x + app.state.outline_area.width && mouse_y >= app.state.outline_area.y && mouse_y < app.state.outline_area.y + app.state.outline_area.height;
                 // Any click inside a pane moves the focus highlight to that pane.
@@ -169,10 +170,24 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
                     }
                     Some(Target::InlineImage { .. } | Target::ContentItem(_)) => {
                         if let Some(hit) = content_hit_at(app, mouse_x, mouse_y) {
-                            click_content_hit(app, hit);
+                            if matches!(hit, ContentHit::InlineImage { .. } | ContentHit::Image { .. } | ContentHit::Diagram { .. }) {
+                                // Pictures have no text to select: they react to the press itself.
+                                focus_content_hit(app, &hit);
+                                activate_content_hit(app, hit);
+                            } else {
+                                // The press may start a text selection: its click waits for the release.
+                                focus_content_hit(app, &hit);
+                                app.begin_content_drag(mouse_x, mouse_y, Some(hit));
+                            }
                         }
                     }
                     _ => {}
+                }
+            }
+            MouseEventKind::Drag(MouseButton::Left) => app.drag_content(mouse_x, mouse_y),
+            MouseEventKind::Up(MouseButton::Left) => {
+                if let Some(hit) = app.finish_content_drag() {
+                    activate_content_hit(app, hit);
                 }
             }
             MouseEventKind::Down(MouseButton::Right) => {
@@ -540,19 +555,27 @@ fn wheel_scroll_side_panels(app: &mut App, column: u16, row: u16, down: bool) ->
     }
 }
 
-/// Act on a left click on `hit`: the thing under the pointer inside the rendered note.
-fn click_content_hit(app: &mut App, hit: ContentHit) {
+/// A left press on `hit`: focus the note and put the cursor on the item (a thumbnail also selects itself).
+fn focus_content_hit(app: &mut App, hit: &ContentHit) {
     app.state.focus = Focus::Content;
     if let ContentHit::InlineImage { item, selection } = hit {
-        app.document.content_cursor = item;
-        app.document.selected_link_index = selection;
-        open_selected_content_target(app);
+        app.document.content_cursor = *item;
+        app.document.selected_link_index = *selection;
         return;
     }
     let item = hit.item();
     if app.is_content_item_visible(item) {
         app.document.content_cursor = item;
         app.document.selected_link_index = 0;
+    }
+}
+
+/// Act on a left click on `hit`: the thing under the pointer inside the rendered note. For a press that could
+/// still become a text selection this runs when the button is released.
+fn activate_content_hit(app: &mut App, hit: ContentHit) {
+    if matches!(hit, ContentHit::InlineImage { .. }) {
+        open_selected_content_target(app);
+        return;
     }
     match hit {
         ContentHit::Task { item } => app.toggle_task_at(item),
@@ -636,6 +659,7 @@ pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::Mou
                 app.editor.mouse_button_held = true;
                 app.editor.mouse_drag_start = Some((row as u16, col as u16));
                 app.editor.last_mouse_y = mouse_y; // Initialize to prevent stale auto-scroll
+                app.editor.last_mouse_x = mouse_x;
                 app.update_editor_block();
             }
         }
@@ -643,12 +667,17 @@ pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::Mou
             open_context_menu_at_pointer(app, mouse_x, mouse_y);
         }
         MouseEventKind::Up(MouseButton::Left) => {
+            let dragged = app.editor.mouse_button_held;
             app.editor.mouse_button_held = false;
             app.editor.mouse_drag_start = None;
+            if dragged {
+                copy_pointer_selection(app);
+            }
         }
         MouseEventKind::Drag(MouseButton::Left) => {
             if app.editor.mouse_button_held {
                 app.editor.last_mouse_y = mouse_y;
+                app.editor.last_mouse_x = mouse_x;
                 if app.state.config.editor.mode == EditingMode::Helix {
                     if let Some((row, col)) = app.screen_to_editor_coords(mouse_x, mouse_y) {
                         let (anchor_row, anchor_col) = app.editor.mouse_drag_start.unwrap_or((row as u16, col as u16));
@@ -669,6 +698,8 @@ pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::Mou
                         app.editor.set_inclusive_selection(false);
                     }
                     app.editor.start_selection();
+                    // A pointer selection leaves the live editor's blocks rendered and is painted over them.
+                    app.editor.set_pointer_selection(true);
                     app.update_editor_block();
                 }
                 if app.editor.has_selection() {
@@ -691,6 +722,19 @@ pub(super) fn handle_edit_mode_mouse(app: &mut App, mouse: crossterm::event::Mou
     }
 }
 
+/// The button was released after a drag: put the selected text on the system clipboard (like a terminal's own
+/// selection does), in whichever editing mode made it. The editor's paste register is left alone.
+fn copy_pointer_selection(app: &mut App) {
+    if app.state.config.editor.mode == EditingMode::Helix {
+        if app.editor.helix_primary().is_some_and(|selection| selection.anchor != selection.head) {
+            let text = app.editor.helix_selected_texts().join("\n");
+            let _ = app.clipboard().set_text(&text);
+        }
+        return;
+    }
+    app.editor.copy_selection_to_port();
+}
+
 pub(super) fn handle_auto_scroll(app: &mut App, mouse_y: u16) {
     let direction = app.get_auto_scroll_direction(mouse_y);
     if direction == 0 {
@@ -701,6 +745,10 @@ pub(super) fn handle_auto_scroll(app: &mut App, mouse_y: u16) {
 
 /// Continuous auto-scroll when mouse is held near edges (called from main loop)
 pub(super) fn handle_continuous_auto_scroll(app: &mut App) {
+    if app.editor.mode == Mode::Normal {
+        app.tick_content_drag_scroll();
+        return;
+    }
     let direction = app.get_auto_scroll_direction(app.editor.last_mouse_y);
     if direction == 0 {
         return;
@@ -711,6 +759,18 @@ pub(super) fn handle_continuous_auto_scroll(app: &mut App) {
 /// Perform the actual scrolling in the given direction: the viewport moves one screen row (through the shared
 /// row-viewport code) and the cursor follows it one visual row.
 pub(super) fn perform_auto_scroll(app: &mut App, direction: i8) {
+    // The live editor measures rows in rendered blocks, so one visual row of scrolling is not one source line:
+    // the selection head is re-resolved from the pointer's cell instead of stepping the cursor.
+    if app.editor.live_rows().is_some() && !matches!(app.state.config.editor.mode, EditingMode::Helix) {
+        app.editor.scroll_rows(i32::from(direction.signum()));
+        app.editor.editor_scroll_top = app.editor.scroll_offset();
+        if let Some((row, col)) = app.screen_to_editor_coords_clamped(app.editor.last_mouse_x, app.editor.last_mouse_y) {
+            let row = row.min(app.editor.line_count().saturating_sub(1));
+            let col = col.min(app.editor.line(row).map_or(0, |line| line.chars().count()));
+            move_editor_cursor_to(app, row, col);
+        }
+        return;
+    }
     let before = (app.editor.scroll_offset(), app.editor.scroll_clip());
     app.editor.scroll_rows(if direction < 0 { -1 } else { 1 });
     let scrolled = (app.editor.scroll_offset(), app.editor.scroll_clip()) != before;

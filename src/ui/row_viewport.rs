@@ -84,6 +84,12 @@ impl WheelQueue {
         self.pending = true;
     }
 
+    /// Queue a move of `rows` screen rows (down positive): the fine step a held drag scrolls by, one row per tick.
+    pub fn push_rows(&mut self, rows: i32) {
+        self.delta = self.delta.saturating_add(rows);
+        self.pending = true;
+    }
+
     pub fn is_pending(&self) -> bool {
         self.pending
     }

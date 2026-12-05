@@ -216,14 +216,29 @@ impl App {
         }
     }
 
-    /// Convert mouse screen coordinates to editor row/col.
-    /// Returns None if mouse is outside the editor area.
-    pub fn screen_to_editor_coords(&self, mouse_x: u16, mouse_y: u16) -> Option<(usize, usize)> {
-        let (inner_x, inner_y, inner_width, inner_height) = if self.state.zen_mode {
+    /// The editor's text area `(x, y, width, height)` on screen, inside its frame.
+    fn editor_inner_rect(&self) -> (u16, u16, u16, u16) {
+        if self.state.zen_mode {
             (self.editor.editor_area.x, self.editor.editor_area.y, self.editor.editor_area.width, self.editor.editor_area.height)
         } else {
             (self.editor.editor_area.x + 1, self.editor.editor_area.y + 1, self.editor.editor_area.width.saturating_sub(2), self.editor.editor_area.height.saturating_sub(self.state.config.style.vertical_inset()))
-        };
+        }
+    }
+
+    /// Like [`Self::screen_to_editor_coords`], but a pointer outside the text area counts as the nearest cell
+    /// inside it: a drag held below the text still reaches the row at the bottom edge.
+    pub fn screen_to_editor_coords_clamped(&self, mouse_x: u16, mouse_y: u16) -> Option<(usize, usize)> {
+        let (inner_x, inner_y, inner_width, inner_height) = self.editor_inner_rect();
+        if inner_width == 0 || inner_height == 0 {
+            return None;
+        }
+        self.screen_to_editor_coords(mouse_x.clamp(inner_x, inner_x + inner_width - 1), mouse_y.clamp(inner_y, inner_y + inner_height - 1))
+    }
+
+    /// Convert mouse screen coordinates to editor row/col.
+    /// Returns None if mouse is outside the editor area.
+    pub fn screen_to_editor_coords(&self, mouse_x: u16, mouse_y: u16) -> Option<(usize, usize)> {
+        let (inner_x, inner_y, inner_width, inner_height) = self.editor_inner_rect();
         if mouse_x < inner_x || mouse_x >= inner_x + inner_width || mouse_y < inner_y || mouse_y >= inner_y + inner_height {
             return None;
         }

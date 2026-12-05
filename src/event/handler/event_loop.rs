@@ -102,7 +102,7 @@ pub fn run_app(terminal: &mut Terminal<CrosstermBackend<Box<dyn io::Write>>>, ap
                     app.flush_design();
                     return Ok(());
                 }
-            } else if app.editor.mouse_button_held && app.editor.mode == Mode::Edit && (app.editor.has_selection() || (app.state.config.editor.mode == EditingMode::Helix && app.editor.helix_primary().is_some_and(|selection| selection.anchor != selection.head))) {
+            } else if app.selection_drag_active() {
                 handle_continuous_auto_scroll(app);
                 needs_render = true;
             }

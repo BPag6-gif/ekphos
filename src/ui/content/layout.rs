@@ -28,6 +28,9 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
     };
     app.editor.editor_area = if app.state.zen_mode { inner_area } else { area };
     app.state.inline_image_rects.clear();
+    // Selected text is painted in the selection colour, which is also the cursor row's: the cursor row's
+    // highlight (and marker) steps aside while text is selected.
+    let text_selected = app.content_has_selection();
     if app.document.content_items.is_empty() {
         app.finish_image_frame();
         return;
@@ -195,11 +198,14 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             app.state.content_item_rects.push((item_idx, chunks[chunk_idx]));
         }
     }
+    // A selection being dragged follows the pointer through the geometry of this very frame, so a note that
+    // scrolled under a held pointer keeps extending it.
+    app.follow_content_pointer();
     for (chunk_idx, &item_idx) in visible_indices.iter().enumerate() {
         if chunk_idx >= chunks.len() {
             break;
         }
-        let is_cursor_line = item_idx == cursor && is_focused;
+        let is_cursor_line = item_idx == cursor && is_focused && !text_selected;
         // A partly scrolled-off top item is rendered at full height offscreen, then its visible rows are copied.
         let offscreen = chunk_idx == 0 && clip > 0;
         let (item_rect, viewport) = if offscreen {
@@ -346,6 +352,7 @@ pub fn render_content(f: &mut Frame, app: &mut App, area: Rect) {
             }
         }
     }
+    paint_content_selection(f, app, visible_indices, &chunks, clip);
     if app.search.buffer_search.active && !app.search.buffer_search.matches.is_empty() {
         apply_content_search_highlights(f, app, visible_indices, &chunks, clip);
     }

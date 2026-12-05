@@ -57,7 +57,7 @@ fn main_layout_constraints(zen_mode: bool, sidebar_collapsed: bool, outline_coll
     [sidebar_constraint, Constraint::Min(20), outline_constraint]
 }
 
-pub(crate) use content::{content_item_click_col, diagram_text_mode};
+pub(crate) use content::{content_item_click_col, diagram_text_mode, view_source_position};
 pub use content::{render_content, LiveEditorState};
 pub use dialogs::{
     render_changelog_dialog, render_create_document_dialog, render_create_folder_dialog, render_create_note_in_folder_dialog, render_create_wiki_note_dialog, render_delete_confirm_dialog, render_delete_folder_confirm_dialog, render_directory_not_found_dialog, render_editor_mode_selector,

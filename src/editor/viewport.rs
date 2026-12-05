@@ -98,7 +98,12 @@ impl Editor {
     }
 
     /// Source lines `(first, last)` that must stay raw in live mode: the cursor line and every selected line.
-    pub fn live_raw_span(&self) -> (usize, usize) {
+    /// `None` while a pointer selection is on: the blocks stay rendered under it, so the geometry the drag is
+    /// measured against does not change as the selection grows.
+    pub fn live_raw_span(&self) -> Option<(usize, usize)> {
+        if self.is_pointer_selection() {
+            return None;
+        }
         let row = self.cursor.pos().row;
         let (mut low, mut high) = (row, row);
         let mut include = |start: usize, end: usize| {
@@ -121,7 +126,7 @@ impl Editor {
             include(first.row, last.row);
         }
         let last_line = self.buffer.line_count().saturating_sub(1);
-        (low.min(last_line), high.min(last_line))
+        Some((low.min(last_line), high.min(last_line)))
     }
 
     /// Screen rows of logical line `row` (0 when it is folded away).

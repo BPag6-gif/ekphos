@@ -1,8 +1,33 @@
 use super::*;
 
 /// Returns true if the app should quit.
+/// Keys while text is selected in the rendered note: Ctrl+C, Cmd+C or `y` copy the selection's Markdown, Esc
+/// drops it, and any other key drops it and acts as usual. Returns true when the key was used up here.
+fn handle_content_selection_key(app: &mut App, key: crossterm::event::KeyEvent) -> bool {
+    if !app.content_has_selection() {
+        return false;
+    }
+    let copy = match key.code {
+        KeyCode::Char(character) if character.eq_ignore_ascii_case(&'c') => key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER) && !key.modifiers.contains(KeyModifiers::ALT),
+        KeyCode::Char('y') => key.modifiers.is_empty(),
+        _ => false,
+    };
+    if copy {
+        if app.copy_content_selection() {
+            app.show_toast("Copied the selection", crate::app::ToastKind::Success);
+        }
+        return true;
+    }
+    app.clear_content_selection();
+    key.code == KeyCode::Esc
+}
+
 pub(super) fn handle_normal_mode(app: &mut App, key: crossterm::event::KeyEvent) -> bool {
     app.state.status_message = None; // Clear old status message on new keystroke
+    if handle_content_selection_key(app, key) {
+        app.state.keymap.reset_pending();
+        return false;
+    }
     let idle_canvas = app.state.focus == Focus::Content && app.active_document_kind() == Some(crate::vault::VaultFileKind::Canvas) && !app.canvas_editor_active() && !app.canvas_overlay_active() && !app.canvas_interaction_active();
     if idle_canvas {
         let available: Vec<_> = AppCommand::ALL.into_iter().filter(|command| app_command_available(app, *command)).collect();

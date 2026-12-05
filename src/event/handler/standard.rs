@@ -17,7 +17,7 @@ pub(super) fn handle_standard_mode(app: &mut App, key: crossterm::event::KeyEven
             app.start_buffer_search();
         }
         KeyCode::Char(_) if control_key(key, 'a') => app.editor.select_all(),
-        KeyCode::Char(_) if control_key(key, 'c') => app.editor.copy(),
+        KeyCode::Char(_) if control_key(key, 'c') || super_key(key, 'c') => app.editor.copy(),
         KeyCode::Char(_) if control_key(key, 'x') => app.editor.cut(),
         KeyCode::Char(_) if control_key(key, 'v') || control_key(key, 'u') => paste_into_editor(app, None),
         KeyCode::Char(_) if control_key(key, 'k') => {
@@ -72,6 +72,11 @@ fn control_key(key: crossterm::event::KeyEvent, expected: char) -> bool {
         return false;
     };
     actual.eq_ignore_ascii_case(&expected) && key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.intersects(KeyModifiers::ALT | KeyModifiers::SUPER)
+}
+
+/// Cmd+`expected` (reaches the app only from terminals that report the Super modifier).
+fn super_key(key: crossterm::event::KeyEvent, expected: char) -> bool {
+    matches!(key.code, KeyCode::Char(actual) if actual.eq_ignore_ascii_case(&expected)) && key.modifiers.contains(KeyModifiers::SUPER) && !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
 
 fn standard_movement(key: crossterm::event::KeyEvent) -> Option<CursorMove> {

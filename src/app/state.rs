@@ -308,6 +308,8 @@ impl AppBuilder {
 }
 
 mod attachments;
+mod content_selection;
+pub use content_selection::*;
 mod context_menu;
 pub use context_menu::*;
 mod design_state;
