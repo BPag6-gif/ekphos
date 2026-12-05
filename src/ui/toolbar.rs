@@ -12,7 +12,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use super::icons;
-use crate::app::{dir_display_name, DirEntry, DirEntryKind, FileTreeToolbarState, SidebarAction, ToolbarAction};
+use crate::app::{DirEntry, DirEntryKind, FileTreeToolbarState, SidebarAction, ToolbarAction};
 use crate::config::Theme;
 
 /// Cells of one icon button: the glyph with a blank on each side.
@@ -40,40 +40,32 @@ fn icon_button(theme: &Theme, toolbar: &FileTreeToolbarState, action: ToolbarAct
     Paragraph::new(Line::from(Span::styled(format!(" {} ", button_glyph(action, collapsed)), style))).style(style)
 }
 
-/// `text` cut to `width` cells, ending in `…` when it had to be cut.
-fn truncate(text: &str, width: usize) -> String {
-    if UnicodeWidthStr::width(text) <= width {
-        return text.to_string();
+/// The directory switcher's label for `width` cells: the full title, then the short one, then the caret alone.
+pub fn switcher_label(width: u16) -> &'static str {
+    const FULL: &str = "File Tree";
+    const SHORT: &str = "Files";
+    // " ▾ " in front of the label.
+    let room = (width as usize).saturating_sub(3);
+    if room >= FULL.len() {
+        FULL
+    } else if room >= SHORT.len() {
+        SHORT
+    } else {
+        ""
     }
-    let mut out = String::new();
-    let mut used = 0;
-    for ch in text.chars() {
-        let w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
-        if used + w + 1 > width {
-            break;
-        }
-        out.push(ch);
-        used += w;
-    }
-    if width > 0 {
-        out.push('…');
-    }
-    out
 }
 
-/// Draw the toolbar row of the expanded sidebar: the directory switcher takes the free width, the icon buttons
-/// sit at the right. Returns each item's rect.
-pub fn render_toolbar(f: &mut Frame, theme: &Theme, toolbar: &FileTreeToolbarState, buttons: &[ToolbarAction], root: &std::path::Path, area: Rect) -> Vec<(Rect, ToolbarAction)> {
+/// Draw the toolbar row of the expanded sidebar: the "File Tree" title (the directory switcher's trigger) takes the
+/// free width, the icon buttons sit at the right. Returns each item's rect.
+pub fn render_toolbar(f: &mut Frame, theme: &Theme, toolbar: &FileTreeToolbarState, buttons: &[ToolbarAction], area: Rect) -> Vec<(Rect, ToolbarAction)> {
     let mut constraints = vec![Constraint::Fill(1)];
     constraints.extend(buttons.iter().map(|_| Constraint::Length(BUTTON_WIDTH)));
     let cells = Layout::horizontal(constraints).split(area);
     let mut rects = Vec::with_capacity(cells.len());
     let trigger = cells[0];
     let active = toolbar.hovered == Some(ToolbarAction::DirectorySwitcher) || toolbar.dropdown_open;
-    let name_style = if active { hover_style(theme) } else { Style::default().fg(theme.sidebar.item) };
-    let caret_style = if active { hover_style(theme) } else { Style::default().fg(theme.primary) };
-    let name = truncate(&dir_display_name(root), (trigger.width as usize).saturating_sub(3));
-    let line = Line::from(vec![Span::styled(format!(" {} ", icons::CARET_DOWN), caret_style), Span::styled(name, name_style)]);
+    let title_style = if active { hover_style(theme) } else { Style::default().fg(theme.primary).add_modifier(Modifier::BOLD) };
+    let line = Line::from(vec![Span::styled(format!(" {} ", icons::CARET_DOWN), title_style), Span::styled(switcher_label(trigger.width), title_style)]);
     f.render_widget(Paragraph::new(line).style(if active { hover_style(theme) } else { Style::default() }), trigger);
     rects.push((trigger, ToolbarAction::DirectorySwitcher));
     for (index, action) in buttons.iter().enumerate() {

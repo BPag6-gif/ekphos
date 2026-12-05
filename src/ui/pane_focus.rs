@@ -286,6 +286,19 @@ mod tests {
     }
 
     #[test]
+    fn the_sidebar_divider_row_is_tinted_like_the_rest_of_the_focused_pane() {
+        let mut fixture = GoldenApp::new();
+        let theme = fixture.app.state.theme.clone();
+        for (focus, want) in [(Focus::Sidebar, theme.focus_bg), (Focus::Content, theme.background)] {
+            let buf = settled(&mut fixture, focus);
+            let divider_y = crate::ui::sidebar::sidebar_divider_row(fixture.app.state.sidebar_area);
+            assert_eq!(buf[(4, divider_y)].symbol(), "─");
+            assert_eq!(buf[(4, divider_y)].bg, want, "{focus:?} focused");
+            assert_eq!(buf[(4, divider_y)].bg, buf[SAMPLES[0]].bg, "same tint as the empty list area");
+        }
+    }
+
+    #[test]
     fn a_theme_switch_retints_with_the_new_themes_focus_colour() {
         let mut fixture = GoldenApp::new();
         let before = settled(&mut fixture, Focus::Content)[SAMPLES[1]].bg;

@@ -809,7 +809,7 @@ mod tests {
         }
 
         fn beta_click(&self, kind: MouseEventKind) -> crossterm::event::MouseEvent {
-            crossterm::event::MouseEvent { kind, column: 1, row: self.beta_sidebar_index() as u16 + 2 /* the list starts under the toolbar row */, modifiers: KeyModifiers::NONE }
+            crossterm::event::MouseEvent { kind, column: 1, row: self.beta_sidebar_index() as u16 + 3 /* the list starts under the toolbar and divider rows */, modifiers: KeyModifiers::NONE }
         }
     }
 

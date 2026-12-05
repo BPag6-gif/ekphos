@@ -130,14 +130,16 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
         let total_count = view.vault.notes.len();
         format!(" Found {}/{} ", match_count, total_count)
     } else {
-        let note_count = view.vault.sidebar_items.iter().filter(|item| matches!(item.kind, SidebarItemKind::Note { .. })).count();
-        format!(" Notes ({}) [{}] ", note_count, view.vault.sort_mode.label())
+        // The toolbar row ("File Tree") is the sidebar's title now; the panel only titles itself for search results.
+        String::new()
     };
     let frame = PanelFrame { style, theme, title, focused, accent: theme.primary, surface: panel_surface(view.config, theme, SurfaceKind::Side) };
     let panel_inner = render_panel(f, &frame, list_area);
-    // The toolbar is the top row of the panel's inner area; the list gets the rest.
-    let [toolbar_area, inner] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(panel_inner);
-    let toolbar_rects = super::toolbar::render_toolbar(f, theme, view.toolbar, view.toolbar_buttons, &view.config.notes_path(), toolbar_area);
+    // The toolbar is the top row of the panel's inner area, a divider sits under it, and the list gets the rest.
+    let [toolbar_area, divider_area, inner] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(panel_inner);
+    let toolbar_rects = super::toolbar::render_toolbar(f, theme, view.toolbar, view.toolbar_buttons, toolbar_area);
+    let divider_color = if focused { theme.primary } else { theme.border };
+    f.render_widget(Paragraph::new(Line::from(Span::styled("─".repeat(divider_area.width as usize), Style::default().fg(divider_color)))), divider_area);
     let sidebar = List::new(items).highlight_style(Style::default().bg(theme.selection).add_modifier(Modifier::BOLD)).highlight_symbol("");
     let len = view.vault.sidebar_items.len();
     let height = inner.height as usize;
@@ -155,10 +157,18 @@ pub fn sidebar_toolbar_row(list_area: Rect) -> u16 {
     list_area.y.saturating_add(1)
 }
 
-/// First screen row of the sidebar list: the row under the toolbar.
-pub fn sidebar_list_top(list_area: Rect) -> u16 {
+/// Screen row of the divider line between the toolbar and the list.
+pub fn sidebar_divider_row(list_area: Rect) -> u16 {
     sidebar_toolbar_row(list_area).saturating_add(1)
 }
+
+/// First screen row of the sidebar list: the row under the divider.
+pub fn sidebar_list_top(list_area: Rect) -> u16 {
+    sidebar_divider_row(list_area).saturating_add(1)
+}
+
+/// Rows of the panel's inner area the toolbar and divider take above the list.
+pub const SIDEBAR_HEADER_ROWS: u16 = 2;
 
 fn render_collapsed_sidebar(f: &mut Frame, view: &SidebarView<'_>, area: Rect) -> Vec<(Rect, ToolbarAction)> {
     let theme = view.theme;

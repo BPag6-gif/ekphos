@@ -318,8 +318,8 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
         regions.register(sidebar, Target::SidebarBlank);
         if normal {
             let top = crate::ui::sidebar::sidebar_list_top(sidebar);
-            // One row less than the panel's inner height: the toolbar row sits above the list.
-            let rows = sidebar.height.saturating_sub(style.vertical_inset() + 1) as usize;
+            // The toolbar and divider rows sit above the list.
+            let rows = sidebar.height.saturating_sub(style.vertical_inset() + crate::ui::sidebar::SIDEBAR_HEADER_ROWS) as usize;
             let items = app.vault.sidebar_items.len();
             for row in 0..rows {
                 let index = app.vault.sidebar_scroll + row;

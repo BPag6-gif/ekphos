@@ -188,7 +188,100 @@ mod tests {
         assert!(!toolbar.dropdown_open && !toolbar.sidebar_collapsed && toolbar.hovered.is_none());
         let buffer = fixture.terminal.backend().buffer();
         let row: String = (area.x..area.right()).map(|x| buffer[(x, area.y + 1)].symbol().to_string()).collect();
-        assert!(row.contains("vault") && row.contains(crate::ui::icons::CARET_DOWN), "{row}");
+        assert!(row.contains("Files") && row.contains(crate::ui::icons::CARET_DOWN), "{row}");
+    }
+
+    /// Redraw the fixture on a `width` x 30 terminal.
+    fn resize(fixture: &mut Fixture, width: u16) {
+        fixture.terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 30)).unwrap();
+        fixture.draw();
+    }
+
+    fn row_text(fixture: &Fixture, y: u16) -> String {
+        let buffer = fixture.terminal.backend().buffer();
+        let area = fixture.app.state.sidebar_area;
+        (area.x..area.right()).map(|x| buffer[(x, y)].symbol().to_string()).collect()
+    }
+
+    #[test]
+    fn the_switcher_reads_file_tree_in_bold_and_opens_the_dropdown_when_clicked() {
+        let mut fixture = Fixture::new();
+        resize(&mut fixture, 140);
+        let area = fixture.app.state.sidebar_area;
+        let row = row_text(&fixture, area.y + 1);
+        assert!(row.contains(&format!("{} File Tree", crate::ui::icons::CARET_DOWN)), "{row}");
+        assert!(!row.contains("vault"), "the directory name is not shown: {row}");
+        let switcher = fixture.rect(ToolbarAction::DirectorySwitcher);
+        let buffer = fixture.terminal.backend().buffer();
+        let file = (switcher.x..switcher.right()).find(|x| buffer[(*x, switcher.y)].symbol() == "F").expect("an F");
+        assert!(buffer[(file, switcher.y)].modifier.contains(ratatui::style::Modifier::BOLD), "title is bold");
+        assert!(!fixture.app.state.toolbar.dropdown_open);
+        fixture.click(switcher);
+        assert!(fixture.app.state.toolbar.dropdown_open);
+        assert_eq!(fixture.app.state.toolbar.dropdown_entries.first().map(|entry| entry.name.as_str()), Some("vault"), "the current root is still named in the drop-down");
+        fixture.key(KeyCode::Esc);
+        fixture.click(Rect::new(file, switcher.y, 1, 1));
+        assert!(fixture.app.state.toolbar.dropdown_open, "clicking the label itself opens it");
+    }
+
+    #[test]
+    fn the_switcher_label_shrinks_to_files_then_the_caret_alone() {
+        use crate::ui::toolbar::switcher_label;
+        assert_eq!((switcher_label(40), switcher_label(12), switcher_label(11)), ("File Tree", "File Tree", "Files"));
+        assert_eq!((switcher_label(8), switcher_label(7), switcher_label(3), switcher_label(0)), ("Files", "", "", ""));
+        let mut fixture = Fixture::new();
+        for width in [80, 140] {
+            resize(&mut fixture, width);
+            let area = fixture.app.state.sidebar_area;
+            assert!(fixture.rect(ToolbarAction::DirectorySwitcher).width >= 3);
+            assert!(row_text(&fixture, area.y + 1).contains(crate::ui::icons::CARET_DOWN));
+        }
+    }
+
+    #[test]
+    fn the_sidebar_has_no_notes_title_and_a_full_width_divider_under_the_toolbar() {
+        let mut fixture = Fixture::new();
+        fixture.app.state.focus = Focus::Content;
+        resize(&mut fixture, 140);
+        let area = fixture.app.state.sidebar_area;
+        assert!(!row_text(&fixture, area.y).contains("Notes"), "{}", row_text(&fixture, area.y));
+        let divider_y = crate::ui::sidebar::sidebar_divider_row(area);
+        assert_eq!(divider_y, fixture.rect(ToolbarAction::NewFile).y + 1);
+        let buffer = fixture.terminal.backend().buffer();
+        let theme = fixture.app.state.theme.clone();
+        // Inside the panel's border (outlined style): the whole inner width is the line, in the unfocused border colour.
+        for x in area.x + 1..area.right() - 1 {
+            let cell = &buffer[(x, divider_y)];
+            assert_eq!((cell.symbol(), cell.fg), ("─", theme.border), "x={x}");
+        }
+        // The list starts right under it.
+        let first = fixture.app.state.regions.area_of(&crate::ui::regions::Target::SidebarItem(fixture.app.vault.sidebar_scroll)).expect("first list row registered");
+        assert_eq!(first.y, divider_y + 1);
+        assert!(!row_text(&fixture, first.y).contains('─'));
+    }
+
+    #[test]
+    fn the_divider_takes_the_focus_accent_when_the_sidebar_is_focused() {
+        let mut fixture = Fixture::new();
+        fixture.app.state.focus = Focus::Sidebar;
+        fixture.draw();
+        let area = fixture.app.state.sidebar_area;
+        let divider_y = crate::ui::sidebar::sidebar_divider_row(area);
+        let buffer = fixture.terminal.backend().buffer();
+        assert_eq!(buffer[(area.x + 3, divider_y)].fg, fixture.app.state.theme.primary);
+        fixture.app.state.focus = Focus::Content;
+        fixture.draw();
+        assert_eq!(fixture.terminal.backend().buffer()[(area.x + 3, divider_y)].fg, fixture.app.state.theme.border);
+    }
+
+    #[test]
+    fn context_menu_key_anchors_on_the_selected_row_below_the_divider() {
+        let mut fixture = Fixture::new();
+        fixture.app.state.focus = Focus::Sidebar;
+        let area = fixture.app.state.sidebar_area;
+        let (_, (_, y)) = fixture.app.context_target_for_focus().expect("sidebar target");
+        let index = fixture.app.vault.selected_sidebar_index;
+        assert_eq!(y, crate::ui::sidebar::sidebar_list_top(area) + (index - fixture.app.vault.sidebar_scroll) as u16);
     }
 
     #[test]
@@ -299,7 +392,7 @@ mod tests {
     fn list_rows_start_under_the_toolbar_and_clicks_still_select_the_right_row() {
         let mut fixture = Fixture::new();
         let area = fixture.app.state.sidebar_area;
-        assert_eq!(crate::ui::sidebar::sidebar_list_top(area), fixture.rect(ToolbarAction::NewFile).y + 1);
+        assert_eq!(crate::ui::sidebar::sidebar_list_top(area), fixture.rect(ToolbarAction::NewFile).y + 2, "toolbar row, divider row, then the list");
         let beta = fixture.app.vault.sidebar_items.iter().position(|item| matches!(item.kind, SidebarItemKind::Note { note_id } if fixture.app.vault.notes.iter().any(|note| note.id == note_id && note.title == "Beta"))).unwrap();
         let row = fixture.app.state.regions.area_of(&crate::ui::regions::Target::SidebarItem(beta)).expect("Beta row registered");
         assert_eq!(row.y, crate::ui::sidebar::sidebar_list_top(area) + (beta - fixture.app.vault.sidebar_scroll) as u16);
@@ -355,7 +448,10 @@ mod tests {
         let buffer = fixture.terminal.backend().buffer();
         let area = fixture.app.state.sidebar_area;
         let row: String = (area.x..area.right()).map(|x| buffer[(x, area.y + 1)].symbol().to_string()).collect();
-        assert!(row.contains("Sub"), "the trigger shows the new root: {row}");
+        assert!(row.contains("Files") || row.contains("File Tree"), "the trigger keeps its title: {row}");
+        fixture.click(fixture.rect(ToolbarAction::DirectorySwitcher));
+        assert_eq!(fixture.app.state.toolbar.dropdown_entries.first().map(|entry| (entry.kind, entry.name.as_str())), Some((DirEntryKind::Current, "Sub")), "the drop-down's first entry is the new root");
+        fixture.key(KeyCode::Esc);
         // The previous root is now a recent one.
         fixture.click(fixture.rect(ToolbarAction::DirectorySwitcher));
         assert!(fixture.app.state.toolbar.dropdown_entries.iter().any(|entry| entry.kind == DirEntryKind::Recent && entry.name == "vault"));

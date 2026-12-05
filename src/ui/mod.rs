@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
-        assert_eq!(fixture.hash(100, 30), 7_332_481_353_986_297_625);
+        assert_eq!(fixture.hash(100, 30), 7_163_433_276_448_768_330);
     }
 
     #[test]
@@ -320,14 +320,14 @@ mod tests {
                 fixture.hash(width, height)
             })
             .collect();
-        assert_eq!(actual, [3_242_509_773_644_711_412, 15_456_539_170_950_646_170, 7_332_481_353_986_297_625, 4_536_447_189_437_054_537]);
+        assert_eq!(actual, [3_242_509_773_644_711_412, 9_862_025_138_912_765_703, 7_163_433_276_448_768_330, 1_290_788_091_756_669_675]);
     }
 
     #[test]
     fn golden_edit_view_80x24() {
         let mut fixture = GoldenApp::new();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 5_143_161_468_415_943_239);
+        assert_eq!(fixture.hash(80, 24), 7_129_274_975_828_346_040);
     }
 
     #[test]
@@ -400,7 +400,8 @@ mod tests {
         for glyph in [crate::ui::icons::CARET_DOWN, crate::ui::icons::NEW_FILE, crate::ui::icons::NEW_FOLDER, crate::ui::icons::SIDEBAR_COLLAPSE] {
             assert!(toolbar_row.contains(glyph), "toolbar glyph {glyph:?} missing from {toolbar_row:?}\n{screen}");
         }
-        assert!(toolbar_row.contains("vault"), "root name missing: {toolbar_row:?}");
+        assert!(toolbar_row.contains("Files") || toolbar_row.contains("File Tree"), "title missing: {toolbar_row:?}");
+        assert!(!screen.contains("Notes ("), "the old sidebar title is gone:\n{screen}");
         assert!(!screen.contains(&format!("{}{}{}", crate::ui::icons::NEW_FOLDER, " ", crate::ui::icons::NEW_FILE)), "the old create row is gone:\n{screen}");
         assert!(screen.contains('━'), "content scrollbar handle missing:\n{screen}");
         for _ in 0..12 {
@@ -571,14 +572,14 @@ mod tests {
     #[test]
     fn golden_main_view_flat_100x30() {
         let mut fixture = flat_fixture();
-        assert_eq!(fixture.hash(100, 30), 11_470_921_607_073_791_713);
+        assert_eq!(fixture.hash(100, 30), 5_345_926_215_984_509_244);
     }
 
     #[test]
     fn golden_edit_view_flat_80x24() {
         let mut fixture = flat_fixture();
         fixture.app.enter_edit_mode();
-        assert_eq!(fixture.hash(80, 24), 18_300_663_517_174_502_496);
+        assert_eq!(fixture.hash(80, 24), 12_633_506_199_454_433_136);
     }
 
     #[test]
@@ -765,7 +766,7 @@ mod tests {
         let mut fixture = GoldenApp::with_content(
             "---\ntags: [golden, phase6]\ndate: 2026-08-21\n---\n# ASCII and\ttabs\n\nCombining e\u{301}, CJK 日本語, emoji 😀, and a [wide link 開く](https://example.test).\n\nA deliberately long wrapping line keeps ASCII, e\u{301}, 日本語, and 😀 coordinates stable across terminal rows.\n\n- [ ] task with [[fixture|wiki alias]]\n\n| left | centered 日本 | right 😀 |\n|:-----|:-------------:|---------:|\n| e\u{301} | [開く](https://example.test/table) | tabs\there |\n\nText before ![inline](missing.png) and after.\n",
         );
-        assert_eq!(fixture.hash(100, 36), 3_935_700_287_152_323_155);
+        assert_eq!(fixture.hash(100, 36), 10_043_224_125_210_684_406);
     }
 
     #[test]
@@ -1261,7 +1262,7 @@ mod tests {
     fn golden_onboarding_dialog_100x30() {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::Onboarding;
-        assert_eq!(fixture.hash(100, 30), 17_230_637_912_711_672_736);
+        assert_eq!(fixture.hash(100, 30), 17_667_264_032_059_500_683);
     }
 
     #[test]
@@ -1269,7 +1270,7 @@ mod tests {
         let mut fixture = GoldenApp::new();
         fixture.app.state.dialog = DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown);
         fixture.app.state.input_buffer = "deterministic-note".to_string();
-        assert_eq!(fixture.hash(72, 22), 2_552_096_753_362_375_443);
+        assert_eq!(fixture.hash(72, 22), 14_534_008_007_286_927_211);
     }
 
     #[test]
