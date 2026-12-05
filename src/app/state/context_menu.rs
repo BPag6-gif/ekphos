@@ -28,6 +28,8 @@ pub enum ContextTarget {
     /// A heading, foldable callout or `<details>` block; `folded` is its current state.
     ContentFold { item: usize, folded: bool },
     ContentProse { item: usize },
+    /// Any of the content targets above, over text that is selected: the same menu with Copy first.
+    ContentSelected(Box<ContextTarget>),
     /// The text editor. `link` is the external URL under the pointer, if any.
     Editor { has_selection: bool, can_paste: bool, link: Option<String> },
     /// An outline row. `fold` is `Some(folded)` when the heading can be folded.
@@ -63,6 +65,8 @@ pub enum ContextAction {
     CopyLine,
     EditorCut,
     EditorCopy,
+    /// Copy the selected text of the rendered note (its Markdown source).
+    CopySelection,
     EditorPaste,
     EditorSelectAll,
     GoToHeading,
@@ -137,6 +141,11 @@ pub fn context_items(target: &ContextTarget) -> Vec<ContextItem> {
         ContextTarget::ContentTask { .. } => vec![item(A::ToggleTask, "Toggle")],
         ContextTarget::ContentFold { folded, .. } => vec![item(A::ToggleFold, if *folded { "Unfold" } else { "Fold" })],
         ContextTarget::ContentProse { .. } => vec![item(A::EditHere, "Edit note here"), item(A::CopyLine, "Copy line")],
+        ContextTarget::ContentSelected(inner) => {
+            let mut items = vec![item(A::CopySelection, "Copy")];
+            items.extend(context_items(inner));
+            items
+        }
         ContextTarget::Editor { has_selection, can_paste, link } => {
             let mut items = Vec::new();
             if link.is_some() {
@@ -383,13 +392,24 @@ impl App {
             Target::SidebarItem(index) => self.sidebar_context_target(*index),
             Target::SidebarBlank if self.editor.mode == Mode::Normal => Some(ContextTarget::SidebarBlank { can_paste: self.can_paste_into(&self.state.config.notes_path()), can_design: self.state.config.general.developer_mode }),
             Target::OutlineItem(index) => self.outline_context_target(*index),
-            Target::ContentItem(_) | Target::InlineImage { .. } => crate::ui::regions::content_hit_at(self, column, row).map(|hit| self.content_context_target(hit)),
+            Target::ContentItem(_) | Target::InlineImage { .. } => {
+                let target = crate::ui::regions::content_hit_at(self, column, row).map(|hit| self.content_context_target(hit))?;
+                Some(if self.pointer_over_content_selection(row) { ContextTarget::ContentSelected(Box::new(target)) } else { target })
+            }
             Target::Editor => {
                 let link = self.screen_to_editor_coords(column, row).and_then(|(line, col)| self.editor.line(line).and_then(|text| url_at_column(text, col)));
                 Some(ContextTarget::Editor { has_selection: self.editor_has_selection(), can_paste: self.clipboard().get_text().ok().flatten().is_some_and(|text| !text.is_empty()), link })
             }
             _ => None,
         }
+    }
+
+    /// Whether the note item at screen row `row` shows any of the selected text.
+    fn pointer_over_content_selection(&self, row: u16) -> bool {
+        let Some(((first, _), (last, _))) = self.content_selection_range() else { return false };
+        let Some((item, _, _)) = crate::ui::regions::content_item_at(self, row) else { return false };
+        let line = self.document.content_items.get(item).map_or(usize::MAX, ContentItem::source_line);
+        (first..=last).contains(&line)
     }
 
     pub fn outline_context_target(&self, index: usize) -> Option<ContextTarget> {
@@ -453,7 +473,9 @@ impl App {
                 let item = self.document.content_cursor;
                 let rect = self.state.content_item_rects.iter().find(|(index, _)| *index == item).map(|(_, rect)| *rect)?;
                 let hit = crate::ui::regions::content_hit_for_item(self, item, true);
-                Some((self.content_context_target(hit), (rect.x.saturating_add(4), rect.y)))
+                let target = self.content_context_target(hit);
+                let target = if self.content_has_selection() { ContextTarget::ContentSelected(Box::new(target)) } else { target };
+                Some((target, (rect.x.saturating_add(4), rect.y)))
             }
         }
     }

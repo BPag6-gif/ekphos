@@ -294,12 +294,14 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
         }
         state.segmented = Some((revision, line_count));
     }
-    let (raw_low, raw_high) = app.editor.live_raw_span();
-    let raw_blocks = match (state.line_block.get(raw_low), state.line_block.get(raw_high)) {
+    let raw_span = app.editor.live_raw_span();
+    let raw_blocks = match raw_span.map(|(low, high)| (state.line_block.get(low), state.line_block.get(high))) {
         // A design file's documentation pane shows every block rendered until you type in it.
         _ if app.design_view_active() && app.editor.mode != crate::app::Mode::Edit => (usize::MAX, usize::MAX),
-        (Some(low), Some(high)) => (*low as usize, *high as usize),
-        _ => (0, 0),
+        // A pointer selection leaves every block rendered.
+        None => (usize::MAX, usize::MAX),
+        Some((Some(low), Some(high))) => (*low as usize, *high as usize),
+        Some(_) => (0, 0),
     };
     let key = LayoutKey { revision, line_count, raw: raw_blocks, width, max_height, image_heights, big_headings, quote_indent, source_width: layout.inner_width, wrap: app.editor.line_wrap_enabled(), shift };
     if state.layout == Some(key) && app.editor.live_rows().is_some() {
@@ -420,6 +422,7 @@ pub fn render_live_editor(f: &mut Frame, app: &mut App, layout: EditorLayout) {
             Piece::Rendered { start, model, clip, y, rows } => {
                 let area = Rect { x: inner.x + shift, y: inner.y + y, width, height: rows };
                 render_block(f, app, &model, start, area, clip);
+                paint_live_selection(f, app, &model.rows, start, area, clip);
                 if editing {
                     if let Some((top, bottom)) = app.editor.hover_row().and_then(|hover| hovered_item_rows(&model.heights, clip, (area.y, rows), hover)) {
                         app.editor.tint_hovered_rows(f.buffer_mut(), inner, top, bottom);

@@ -411,6 +411,9 @@ pub struct Editor {
     visual_line_selection: Option<(usize, usize)>,
     visual_block_selection: Option<(Position, Position)>,
     inclusive_selection: bool,
+    /// The selection was made with the pointer: the live editor keeps its blocks rendered and paints the
+    /// selection over them instead of revealing their source (see `live_raw_span`).
+    pointer_selection: bool,
     helix_selections: Option<HelixSelectionSet>,
     helix_render_ranges: Vec<(Position, Position)>,
     helix_render_heads: Vec<Position>,

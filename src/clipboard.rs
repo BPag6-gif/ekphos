@@ -29,8 +29,10 @@ pub enum ClipboardImage {
 pub struct SystemClipboard;
 
 impl Clipboard for SystemClipboard {
+    /// The native clipboard when there is one; otherwise (no display, a remote session) the terminal's own
+    /// clipboard through OSC 52, so a copy never silently goes nowhere.
     fn set_text(&self, text: &str) -> ClipboardResult<()> {
-        set_system_text_result(text)
+        set_system_text_result(text).or_else(|error| if write_osc52(text) { Ok(()) } else { Err(error) })
     }
     fn get_text(&self) -> ClipboardResult<Option<String>> {
         get_system_text_result()
@@ -44,6 +46,35 @@ impl Clipboard for SystemClipboard {
     fn get_files(&self) -> ClipboardResult<Vec<PathBuf>> {
         get_system_files_result()
     }
+}
+
+/// Standard base64 (RFC 4648, padded), for the OSC 52 payload.
+fn base64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let group = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
+        for (index, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            if index <= chunk.len() {
+                out.push(char::from(ALPHABET[((group >> shift) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The OSC 52 escape sequence that asks the terminal to put `text` on the system clipboard.
+pub fn osc52_sequence(text: &str) -> String {
+    format!("\x1b]52;c;{}\x1b\\", base64_encode(text.as_bytes()))
+}
+
+/// Write [`osc52_sequence`] to the terminal. False when stdout is not a terminal or the write failed.
+fn write_osc52(text: &str) -> bool {
+    use std::io::{IsTerminal, Write};
+    let mut out = std::io::stdout();
+    out.is_terminal() && out.write_all(osc52_sequence(text).as_bytes()).and_then(|()| out.flush()).is_ok()
 }
 
 pub fn default_clipboard() -> Arc<dyn Clipboard> {
@@ -279,6 +310,15 @@ pub fn get_content_plain_from(clipboard: &dyn Clipboard) -> ClipboardResult<Clip
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn osc52_carries_the_text_as_padded_base64() {
+        assert_eq!(osc52_sequence(""), "\x1b]52;c;\x1b\\");
+        assert_eq!(osc52_sequence("f"), "\x1b]52;c;Zg==\x1b\\");
+        assert_eq!(osc52_sequence("fo"), "\x1b]52;c;Zm8=\x1b\\");
+        assert_eq!(osc52_sequence("foo"), "\x1b]52;c;Zm9v\x1b\\");
+        assert_eq!(osc52_sequence("# **b**\n"), "\x1b]52;c;IyAqKmIqKgo=\x1b\\");
+    }
 
     #[test]
     fn html_clipboard_content_is_converted_before_plain_text() {

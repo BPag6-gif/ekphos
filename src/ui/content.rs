@@ -26,6 +26,7 @@ mod links;
 mod live;
 mod metrics;
 mod search_highlights;
+mod selection_paint;
 mod source_map;
 mod tables;
 mod wrapping;
@@ -42,8 +43,8 @@ pub(crate) use links::detect_bare_url_len;
 pub use live::{live_editor_active, prepare_live_editor, render_live_editor, LiveEditorState};
 use metrics::*;
 use search_highlights::*;
-#[allow(unused_imports)] // consumed by text selection in the read-only note view (follow-up)
-pub(crate) use source_map::view_source_position;
+use selection_paint::*;
+pub(crate) use source_map::{view_line_extent, view_selected_cells, view_source_position};
 pub(crate) use tables::cell_visible_width;
 use tables::*;
 pub(crate) use wrapping::content_item_click_col;

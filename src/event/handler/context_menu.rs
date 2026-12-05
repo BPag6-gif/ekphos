@@ -51,19 +51,14 @@ fn prepare_target(app: &mut App, target: &ContextTarget) {
             app.document.outline_state.select(Some(*index));
             app.state.focus = Focus::Outline;
         }
-        ContextTarget::ContentLink { item, .. }
-        | ContextTarget::ContentWiki { item, .. }
-        | ContextTarget::ContentImage { item, .. }
-        | ContextTarget::ContentDiagram { item }
-        | ContextTarget::ContentTask { item }
-        | ContextTarget::ContentFold { item, .. }
-        | ContextTarget::ContentProse { item } => {
+        ContextTarget::ContentLink { item, .. } | ContextTarget::ContentWiki { item, .. } | ContextTarget::ContentImage { item, .. } | ContextTarget::ContentDiagram { item } | ContextTarget::ContentTask { item } | ContextTarget::ContentFold { item, .. } | ContextTarget::ContentProse { item } => {
             app.state.focus = Focus::Content;
             if app.is_content_item_visible(*item) {
                 app.document.content_cursor = *item;
                 app.document.selected_link_index = 0;
             }
         }
+        ContextTarget::ContentSelected(inner) => prepare_target(app, inner),
         ContextTarget::Editor { .. } => {}
     }
 }
@@ -154,6 +149,16 @@ fn selected_sidebar_row(target: &ContextTarget) -> Option<usize> {
 /// Run `action` against `target`.
 pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: ContextAction) {
     use ContextAction as A;
+    if let ContextTarget::ContentSelected(inner) = target {
+        if action == A::CopySelection {
+            if !app.copy_content_selection() {
+                app.show_error_toast("Nothing is selected".to_string());
+            }
+        } else {
+            run_context_action(app, *inner, action);
+        }
+        return;
+    }
     if let Some(index) = selected_sidebar_row(&target) {
         if app.vault.selected_sidebar_index != index {
             app.select_sidebar_row(index);
@@ -298,6 +303,7 @@ pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: C
             }
         }
         A::EditorCut | A::EditorCopy | A::EditorPaste | A::EditorSelectAll => run_editor_action(app, action),
+        A::CopySelection => {}
     }
 }
 

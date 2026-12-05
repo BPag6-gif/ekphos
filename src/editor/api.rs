@@ -43,6 +43,7 @@ impl Editor {
             visual_line_selection: None,
             visual_block_selection: None,
             inclusive_selection: false,
+            pointer_selection: false,
             helix_selections: None,
             helix_render_ranges: Vec::new(),
             helix_render_heads: Vec::new(),

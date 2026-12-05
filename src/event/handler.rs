@@ -30,6 +30,8 @@ mod live_editor_tests;
 mod mouse;
 #[cfg(test)]
 mod scroll_tests;
+#[cfg(test)]
+mod selection_tests;
 mod search;
 mod standard;
 mod toolbar;
