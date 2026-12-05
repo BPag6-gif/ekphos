@@ -271,6 +271,10 @@ fn handle_structured_document_key(app: &mut App, key: crossterm::event::KeyEvent
 }
 
 pub(super) fn app_command_available(app: &App, command: AppCommand) -> bool {
+    // With the keyboard on the toolbar the list's selection is hidden, so commands that act on it are off.
+    if app.toolbar_has_keyboard_focus() && matches!(command, AppCommand::GoFirst | AppCommand::GoLast | AppCommand::DeleteItem | AppCommand::RenameItem | AppCommand::CutItem | AppCommand::PasteItem | AppCommand::CancelCut | AppCommand::SidebarSearch | AppCommand::CycleSort) {
+        return false;
+    }
     match command {
         AppCommand::InsertTask | AppCommand::ToggleEditorFold => false,
         AppCommand::CanvasSelectLeft | AppCommand::CanvasSelectRight | AppCommand::CanvasZoomIn | AppCommand::CanvasZoomOut | AppCommand::CanvasUndo | AppCommand::CanvasRedo | AppCommand::ToggleCanvasShortcuts => {
@@ -373,7 +377,7 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
             }
         },
         AppCommand::MoveUp => match app.state.focus {
-            Focus::Sidebar => app.previous_sidebar_item(),
+            Focus::Sidebar => app.sidebar_move_up(),
             Focus::Outline => app.previous_outline(),
             Focus::Content => {
                 if app.active_document_kind() == Some(crate::vault::VaultFileKind::Base) {

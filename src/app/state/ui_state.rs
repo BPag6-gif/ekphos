@@ -144,6 +144,7 @@ impl App {
         if self.state.key_is_repeat && matches!((self.state.focus, backwards), (Focus::Sidebar, true) | (Focus::Outline, false)) {
             return;
         }
+        self.state.toolbar.keyboard_focus = None;
         self.state.focus = match self.state.focus {
             Focus::Sidebar => {
                 if backwards {

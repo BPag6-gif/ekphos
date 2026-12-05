@@ -20,6 +20,8 @@ pub struct SidebarView<'a> {
     pub mode: Mode,
     pub minimized: bool,
     pub toolbar: &'a FileTreeToolbarState,
+    /// The toolbar item the keyboard is on (`App::toolbar_keyboard_focus`); while set, the list shows no selection.
+    pub toolbar_focus: Option<ToolbarAction>,
     /// The toolbar's buttons after the directory switcher (see `App::toolbar_buttons`).
     pub toolbar_buttons: &'a [ToolbarAction],
 }
@@ -79,7 +81,7 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
         .iter()
         .enumerate()
         .map(|(idx, item)| {
-            let is_selected = idx == view.vault.selected_sidebar_index;
+            let is_selected = idx == view.vault.selected_sidebar_index && view.toolbar_focus.is_none();
             let indent = "  ".repeat(item.depth);
             let is_cut = match (&view.vault.cut_buffer, &item.kind) {
                 (Some(CutItem::Note { source_path, .. }), SidebarItemKind::Note { note_id }) => view.vault.notes.iter().find(|note| note.id == *note_id).and_then(|note| note.file_path.as_ref()).map(|path| path == source_path).unwrap_or(false),
@@ -137,16 +139,17 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
     let panel_inner = render_panel(f, &frame, list_area);
     // The toolbar is the top row of the panel's inner area, a divider sits under it, and the list gets the rest.
     let [toolbar_area, divider_area, inner] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(panel_inner);
-    let toolbar_rects = super::toolbar::render_toolbar(f, theme, view.toolbar, view.toolbar_buttons, toolbar_area);
+    let toolbar_rects = super::toolbar::render_toolbar(f, theme, view.toolbar, view.toolbar_focus, view.toolbar_buttons, toolbar_area);
     let divider_color = if focused { theme.primary } else { theme.border };
     f.render_widget(Paragraph::new(Line::from(Span::styled("─".repeat(divider_area.width as usize), Style::default().fg(divider_color)))), divider_area);
     let sidebar = List::new(items).highlight_style(Style::default().bg(theme.selection).add_modifier(Modifier::BOLD)).highlight_symbol("");
     let len = view.vault.sidebar_items.len();
     let height = inner.height as usize;
     let selected = Some(view.vault.selected_sidebar_index);
+    let highlighted = if view.toolbar_focus.is_some() { None } else { selected };
     let top = super::scroll::resolve_list_offset(view.vault.sidebar_scroll, view.vault.sidebar_scroll_anchor, selected, len, height);
     let mut list_state = ListState::default().with_offset(top);
-    list_state.select(super::scroll::visible_selection(selected, top, height));
+    list_state.select(super::scroll::visible_selection(highlighted, top, height));
     f.render_stateful_widget(sidebar, inner, &mut list_state);
     super::scroll::render_vertical_scrollbar(f, theme, list_area, inner, len, top, height);
     SidebarRender { area: list_area, scroll: top, toolbar_rects }
@@ -186,7 +189,7 @@ fn render_collapsed_sidebar(f: &mut Frame, view: &SidebarView<'_>, area: Rect) -
     lines.push(Line::from(Span::styled(format!(" {}", note_count), Style::default().fg(theme.foreground))));
     let frame = PanelFrame { style, theme, title: String::new(), focused, accent: theme.primary, surface: panel_surface(view.config, theme, SurfaceKind::Side) };
     let inner = render_panel(f, &frame, area);
-    let toolbar_rects = super::toolbar::render_rail_button(f, theme, view.toolbar, inner);
+    let toolbar_rects = super::toolbar::render_rail_button(f, theme, view.toolbar, view.toolbar_focus, inner);
     let [_, rest] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
     f.render_widget(Paragraph::new(lines), rest);
     toolbar_rects

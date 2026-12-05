@@ -175,6 +175,10 @@ pub(super) fn handle_key_event(app: &mut App, key: crossterm::event::KeyEvent) -
         handle_buffer_search_input(app, key);
         return Ok(false);
     }
+    if app.state.toolbar.keyboard_focus.is_some() && handle_toolbar_key(app, key) {
+        app.state.keymap.reset_pending();
+        return Ok(false);
+    }
     if handle_design_key(app, key) {
         app.state.keymap.reset_pending();
         return Ok(false);

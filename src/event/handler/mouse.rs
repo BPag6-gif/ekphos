@@ -15,6 +15,9 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
     // events before them, and so a mouse event before the first frame still finds its targets.
     ui::regions::build(app, app.state.screen_area);
     track_editor_hover(app, mouse);
+    if matches!(mouse.kind, MouseEventKind::Down(_)) {
+        app.state.toolbar.keyboard_focus = None;
+    }
     if app.state.dialog == DialogState::EditorModeSelector {
         return;
     }

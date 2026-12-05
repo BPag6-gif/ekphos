@@ -89,7 +89,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         .split(f.area());
     let main_constraints = main_layout_constraints(app.state.zen_mode, app.state.sidebar_collapsed, app.state.outline_collapsed, app.state.config.effective_sidebar_width_percent(), app.state.config.effective_outline_width_percent());
     let chunks = Layout::default().direction(Direction::Horizontal).constraints(main_constraints).split(vertical_chunks[0]);
-    let sidebar_render = render_sidebar(f, SidebarView { theme: &app.state.theme, config: &app.state.config, vault: &app.vault, search: &app.search, focus: app.state.focus, mode: app.editor.mode, minimized: app.is_sidebar_minimized(), toolbar: &app.state.toolbar, toolbar_buttons: app.toolbar_buttons() }, chunks[0]);
+    let sidebar_render = render_sidebar(f, SidebarView { theme: &app.state.theme, config: &app.state.config, vault: &app.vault, search: &app.search, focus: app.state.focus, mode: app.editor.mode, minimized: app.is_sidebar_minimized(), toolbar: &app.state.toolbar, toolbar_focus: app.toolbar_keyboard_focus(), toolbar_buttons: app.toolbar_buttons() }, chunks[0]);
     app.sync_design_view();
     let design_view = app.design_loaded();
     match app.editor.mode {

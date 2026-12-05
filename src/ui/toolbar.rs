@@ -35,8 +35,8 @@ fn hover_style(theme: &Theme) -> Style {
     Style::default().fg(theme.primary).bg(theme.selection).add_modifier(Modifier::BOLD)
 }
 
-fn icon_button(theme: &Theme, toolbar: &FileTreeToolbarState, action: ToolbarAction, collapsed: bool) -> Paragraph<'static> {
-    let style = if toolbar.hovered == Some(action) { hover_style(theme) } else { Style::default().fg(theme.primary) };
+fn icon_button(theme: &Theme, toolbar: &FileTreeToolbarState, focus: Option<ToolbarAction>, action: ToolbarAction, collapsed: bool) -> Paragraph<'static> {
+    let style = if toolbar.hovered == Some(action) || focus == Some(action) { hover_style(theme) } else { Style::default().fg(theme.primary) };
     Paragraph::new(Line::from(Span::styled(format!(" {} ", button_glyph(action, collapsed)), style))).style(style)
 }
 
@@ -56,33 +56,34 @@ pub fn switcher_label(width: u16) -> &'static str {
 }
 
 /// Draw the toolbar row of the expanded sidebar: the "File Tree" title (the directory switcher's trigger) takes the
-/// free width, the icon buttons sit at the right. Returns each item's rect.
-pub fn render_toolbar(f: &mut Frame, theme: &Theme, toolbar: &FileTreeToolbarState, buttons: &[ToolbarAction], area: Rect) -> Vec<(Rect, ToolbarAction)> {
+/// free width, the icon buttons sit at the right. `focus` is the item the keyboard is on (drawn like a hover).
+/// Returns each item's rect.
+pub fn render_toolbar(f: &mut Frame, theme: &Theme, toolbar: &FileTreeToolbarState, focus: Option<ToolbarAction>, buttons: &[ToolbarAction], area: Rect) -> Vec<(Rect, ToolbarAction)> {
     let mut constraints = vec![Constraint::Fill(1)];
     constraints.extend(buttons.iter().map(|_| Constraint::Length(BUTTON_WIDTH)));
     let cells = Layout::horizontal(constraints).split(area);
     let mut rects = Vec::with_capacity(cells.len());
     let trigger = cells[0];
-    let active = toolbar.hovered == Some(ToolbarAction::DirectorySwitcher) || toolbar.dropdown_open;
+    let active = toolbar.hovered == Some(ToolbarAction::DirectorySwitcher) || focus == Some(ToolbarAction::DirectorySwitcher) || toolbar.dropdown_open;
     let title_style = if active { hover_style(theme) } else { Style::default().fg(theme.primary).add_modifier(Modifier::BOLD) };
     let line = Line::from(vec![Span::styled(format!(" {} ", icons::CARET_DOWN), title_style), Span::styled(switcher_label(trigger.width), title_style)]);
     f.render_widget(Paragraph::new(line).style(if active { hover_style(theme) } else { Style::default() }), trigger);
     rects.push((trigger, ToolbarAction::DirectorySwitcher));
     for (index, action) in buttons.iter().enumerate() {
         let cell = cells[index + 1];
-        f.render_widget(icon_button(theme, toolbar, *action, false), cell);
+        f.render_widget(icon_button(theme, toolbar, focus, *action, false), cell);
         rects.push((cell, *action));
     }
     rects
 }
 
 /// The collapsed rail's top row: just the expand button, at the same position the toolbar row has.
-pub fn render_rail_button(f: &mut Frame, theme: &Theme, toolbar: &FileTreeToolbarState, inner: Rect) -> Vec<(Rect, ToolbarAction)> {
+pub fn render_rail_button(f: &mut Frame, theme: &Theme, toolbar: &FileTreeToolbarState, focus: Option<ToolbarAction>, inner: Rect) -> Vec<(Rect, ToolbarAction)> {
     let rect = Rect::new(inner.x, inner.y, BUTTON_WIDTH.min(inner.width), inner.height.min(1));
     if rect.width == 0 || rect.height == 0 {
         return Vec::new();
     }
-    f.render_widget(icon_button(theme, toolbar, ToolbarAction::ToggleSidebar, true), rect);
+    f.render_widget(icon_button(theme, toolbar, focus, ToolbarAction::ToggleSidebar, true), rect);
     vec![(rect, ToolbarAction::ToggleSidebar)]
 }
 

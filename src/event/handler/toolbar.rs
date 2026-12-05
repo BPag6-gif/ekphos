@@ -90,6 +90,38 @@ pub(super) fn handle_dir_dropdown_key(app: &mut App, key: crossterm::event::KeyE
     true
 }
 
+/// Keys while the keyboard is on the toolbar row: Left/Right (h/l) move between items, Enter/Space activate the
+/// item like a click, Down (j) goes back to the first list item, Esc back to the list. Up (k) does nothing. Any
+/// other key runs as usual (Tab then moves to the next pane, which clears the toolbar focus). Returns true when
+/// the key was consumed.
+pub(super) fn handle_toolbar_key(app: &mut App, key: crossterm::event::KeyEvent) -> bool {
+    if app.state.focus != Focus::Sidebar {
+        app.leave_toolbar_focus();
+        return false;
+    }
+    if !app.toolbar_active() {
+        return false;
+    }
+    let Some(focused) = app.state.toolbar.keyboard_focus else { return false };
+    if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER) {
+        return false;
+    }
+    match key.code {
+        KeyCode::Left | KeyCode::Char('h') => app.toolbar_focus_move(-1),
+        KeyCode::Right | KeyCode::Char('l') => app.toolbar_focus_move(1),
+        KeyCode::Up | KeyCode::Char('k') => {}
+        KeyCode::Down | KeyCode::Char('j') => {
+            if !app.vault.sidebar_items.is_empty() {
+                app.leave_toolbar_focus();
+            }
+        }
+        KeyCode::Esc => app.leave_toolbar_focus(),
+        KeyCode::Enter | KeyCode::Char(' ') => app.run_toolbar_action(focused),
+        _ => return false,
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,5 +586,233 @@ mod tests {
         fixture.app.switch_root(fixture.root.join("nope"));
         assert_eq!(fixture.app.state.config.notes_path(), fixture.root.join("vault"));
         assert!(fixture.app.state.toast.is_some());
+    }
+
+    // ---- keyboard focus on the toolbar ----
+
+    fn focused(fixture: &Fixture) -> Option<ToolbarAction> {
+        fixture.app.state.toolbar.keyboard_focus
+    }
+
+    fn at_top(fixture: &mut Fixture) {
+        fixture.app.state.focus = Focus::Sidebar;
+        fixture.app.vault.selected_sidebar_index = 0;
+        fixture.draw();
+    }
+
+    #[test]
+    fn up_at_the_top_of_the_list_enters_the_toolbar_on_the_file_tree_item() {
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Down);
+        assert_eq!(fixture.app.vault.selected_sidebar_index, 1);
+        fixture.key(KeyCode::Up);
+        assert_eq!(focused(&fixture), None, "Up from the second item only moves the list");
+        assert_eq!(fixture.app.vault.selected_sidebar_index, 0);
+        fixture.key(KeyCode::Up);
+        assert_eq!(focused(&fixture), Some(ToolbarAction::DirectorySwitcher));
+        assert_eq!(fixture.app.vault.selected_sidebar_index, 0, "the list selection did not wrap");
+        let switcher = fixture.rect(ToolbarAction::DirectorySwitcher);
+        assert_eq!(fixture.terminal.backend().buffer()[(switcher.x + 1, switcher.y)].bg, fixture.app.state.theme.selection, "drawn like a hover");
+    }
+
+    #[test]
+    fn k_enters_the_toolbar_too_and_a_held_key_does_not() {
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        fixture.app.state.key_is_repeat = true;
+        fixture.key(KeyCode::Up);
+        assert_eq!(focused(&fixture), None, "a held Up stops at the top");
+        fixture.app.state.key_is_repeat = false;
+        fixture.key(KeyCode::Char('k'));
+        assert_eq!(focused(&fixture), Some(ToolbarAction::DirectorySwitcher));
+    }
+
+    #[test]
+    fn the_list_selection_highlight_is_hidden_while_the_toolbar_has_focus() {
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        let list = fixture.app.state.sidebar_area;
+        let selection = fixture.app.state.theme.selection;
+        let any_selected = |fixture: &Fixture| (list.x..list.right()).any(|x| (list.y..list.bottom()).any(|y| fixture.terminal.backend().buffer()[(x, y)].bg == selection && y > list.y + 1));
+        assert!(any_selected(&fixture), "the selected row is highlighted normally");
+        fixture.key(KeyCode::Up);
+        assert!(!any_selected(&fixture), "no list row is highlighted while the toolbar has the keyboard");
+        fixture.key(KeyCode::Down);
+        assert!(any_selected(&fixture), "and it is back after returning");
+    }
+
+    #[test]
+    fn left_and_right_walk_the_items_in_visual_order_and_stop_at_the_ends() {
+        let mut fixture = Fixture::with(true);
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Up);
+        fixture.key(KeyCode::Left);
+        assert_eq!(focused(&fixture), Some(ToolbarAction::DirectorySwitcher));
+        let mut seen = vec![focused(&fixture).unwrap()];
+        for _ in 0..6 {
+            fixture.key(KeyCode::Right);
+            seen.push(focused(&fixture).unwrap());
+        }
+        assert_eq!(seen, [ToolbarAction::DirectorySwitcher, ToolbarAction::NewFile, ToolbarAction::NewFolder, ToolbarAction::NewDesign, ToolbarAction::ToggleSidebar, ToolbarAction::ToggleSidebar, ToolbarAction::ToggleSidebar]);
+        fixture.key(KeyCode::Char('h'));
+        assert_eq!(focused(&fixture), Some(ToolbarAction::NewDesign));
+        fixture.key(KeyCode::Char('l'));
+        assert_eq!(focused(&fixture), Some(ToolbarAction::ToggleSidebar));
+        let collapse = fixture.rect(ToolbarAction::ToggleSidebar);
+        assert_eq!(fixture.terminal.backend().buffer()[(collapse.x + 1, collapse.y)].bg, fixture.app.state.theme.selection);
+        let file = fixture.rect(ToolbarAction::NewFile);
+        assert_ne!(fixture.terminal.backend().buffer()[(file.x + 1, file.y)].bg, fixture.app.state.theme.selection);
+    }
+
+    #[test]
+    fn enter_on_each_item_does_what_a_click_does() {
+        let cases = [
+            (ToolbarAction::NewFile, DialogState::CreateDocument(crate::vault::VaultFileKind::Markdown)),
+            (ToolbarAction::NewFolder, DialogState::CreateFolder),
+            (ToolbarAction::NewDesign, DialogState::CreateDocument(crate::vault::VaultFileKind::Design)),
+        ];
+        for (action, dialog) in cases {
+            let mut fixture = Fixture::with(true);
+            at_top(&mut fixture);
+            fixture.key(KeyCode::Up);
+            while focused(&fixture) != Some(action) {
+                fixture.key(KeyCode::Right);
+            }
+            fixture.key(KeyCode::Enter);
+            assert_eq!(fixture.app.state.dialog, dialog, "{action:?}");
+        }
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Up);
+        fixture.key(KeyCode::Enter);
+        assert!(fixture.app.state.toolbar.dropdown_open, "Enter on File Tree opens the drop-down");
+        fixture.key(KeyCode::Down);
+        fixture.key(KeyCode::Esc);
+        assert!(!fixture.app.state.toolbar.dropdown_open && focused(&fixture).is_some(), "Esc closes the drop-down first");
+        fixture.key(KeyCode::Char(' '));
+        assert!(fixture.app.state.toolbar.dropdown_open, "Space also activates");
+        fixture.key(KeyCode::Down);
+        fixture.key(KeyCode::Enter);
+        assert!(!fixture.app.state.toolbar.dropdown_open);
+        assert_eq!(fixture.app.state.config.notes_path(), fixture.root.join("vault").join("Sub"), "the drop-down row was picked by the keyboard");
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Up);
+        fixture.key(KeyCode::Right);
+        fixture.key(KeyCode::Right);
+        fixture.key(KeyCode::Right);
+        assert_eq!(focused(&fixture), Some(ToolbarAction::ToggleSidebar));
+        fixture.key(KeyCode::Enter);
+        assert!(fixture.app.state.sidebar_collapsed, "Enter on collapse collapses");
+    }
+
+    #[test]
+    fn right_arrow_closes_an_open_dropdown_and_moves_on() {
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Up);
+        fixture.key(KeyCode::Enter);
+        fixture.key(KeyCode::Right);
+        assert!(!fixture.app.state.toolbar.dropdown_open);
+        assert_eq!(focused(&fixture), Some(ToolbarAction::NewFile));
+    }
+
+    #[test]
+    fn down_and_escape_return_to_the_list() {
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Up);
+        fixture.key(KeyCode::Right);
+        fixture.key(KeyCode::Down);
+        assert_eq!(focused(&fixture), None);
+        assert_eq!(fixture.app.vault.selected_sidebar_index, 0);
+        fixture.key(KeyCode::Down);
+        assert_eq!(fixture.app.vault.selected_sidebar_index, 1, "the list moves again");
+        fixture.key(KeyCode::Up);
+        fixture.key(KeyCode::Up);
+        assert!(focused(&fixture).is_some());
+        fixture.key(KeyCode::Char('j'));
+        assert_eq!(focused(&fixture), None);
+        fixture.key(KeyCode::Up);
+        assert!(focused(&fixture).is_some());
+        fixture.key(KeyCode::Esc);
+        assert_eq!(focused(&fixture), None);
+        assert_eq!(fixture.app.state.focus, Focus::Sidebar);
+    }
+
+    #[test]
+    fn with_an_empty_list_up_still_enters_and_up_down_do_nothing_harmful() {
+        let mut fixture = Fixture::new();
+        fixture.app.vault.sidebar_items.clear();
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Up);
+        assert_eq!(focused(&fixture), Some(ToolbarAction::DirectorySwitcher));
+        fixture.key(KeyCode::Down);
+        assert_eq!(focused(&fixture), Some(ToolbarAction::DirectorySwitcher), "Down stays: there is no list item to go to");
+        fixture.key(KeyCode::Up);
+        fixture.key(KeyCode::Char('k'));
+        fixture.key(KeyCode::Char('j'));
+        assert_eq!(focused(&fixture), Some(ToolbarAction::DirectorySwitcher));
+        fixture.key(KeyCode::Right);
+        assert_eq!(focused(&fixture), Some(ToolbarAction::NewFile));
+        fixture.key(KeyCode::Esc);
+        assert_eq!(focused(&fixture), None);
+    }
+
+    #[test]
+    fn the_collapsed_rail_expand_button_is_keyboard_focusable() {
+        let mut fixture = Fixture::new();
+        fixture.app.toggle_sidebar_collapsed();
+        at_top(&mut fixture);
+        assert_eq!(fixture.app.state.toolbar.rects.len(), 1);
+        fixture.key(KeyCode::Up);
+        assert_eq!(focused(&fixture), Some(ToolbarAction::ToggleSidebar));
+        let expand = fixture.rect(ToolbarAction::ToggleSidebar);
+        assert_eq!(fixture.terminal.backend().buffer()[(expand.x + 1, expand.y)].bg, fixture.app.state.theme.selection);
+        fixture.key(KeyCode::Right);
+        assert_eq!(focused(&fixture), Some(ToolbarAction::ToggleSidebar), "it is the only item");
+        fixture.key(KeyCode::Enter);
+        assert!(!fixture.app.state.sidebar_collapsed, "Enter expands");
+        assert!(fixture.app.state.toolbar.rect_of(ToolbarAction::NewFile).is_some());
+        assert_eq!(focused(&fixture), Some(ToolbarAction::ToggleSidebar), "the focus stays on the (now collapse) button");
+    }
+
+    #[test]
+    fn moving_to_another_pane_or_clicking_elsewhere_clears_the_toolbar_focus() {
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Up);
+        fixture.key(KeyCode::Tab);
+        assert_eq!(fixture.app.state.focus, Focus::Content);
+        assert_eq!(focused(&fixture), None);
+        assert_eq!(fixture.app.toolbar_keyboard_focus(), None);
+        fixture.app.state.focus = Focus::Sidebar;
+        fixture.key(KeyCode::Up);
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Up);
+        assert!(focused(&fixture).is_some());
+        let area = fixture.app.state.content_area;
+        fixture.mouse(MouseEventKind::Down(MouseButton::Left), area.x + 2, area.y + 2);
+        assert_eq!(focused(&fixture), None);
+        fixture.mouse(MouseEventKind::Up(MouseButton::Left), area.x + 2, area.y + 2);
+        // A stale focus is also ignored (and dropped on the next key) once another pane has the keyboard.
+        fixture.app.state.toolbar.keyboard_focus = Some(ToolbarAction::NewFile);
+        fixture.app.state.focus = Focus::Content;
+        assert_eq!(fixture.app.toolbar_keyboard_focus(), None);
+        fixture.key(KeyCode::Right);
+        assert_eq!(focused(&fixture), None);
+    }
+
+    #[test]
+    fn list_commands_do_not_act_on_the_hidden_selection_while_the_toolbar_has_focus() {
+        let mut fixture = Fixture::new();
+        at_top(&mut fixture);
+        fixture.key(KeyCode::Up);
+        fixture.key(KeyCode::Char('d'));
+        fixture.key(KeyCode::Char('G'));
+        assert_eq!(fixture.app.state.dialog, DialogState::None, "no delete confirmation for an item the user cannot see selected");
+        assert_eq!(fixture.app.vault.selected_sidebar_index, 0);
     }
 }

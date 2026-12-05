@@ -65,6 +65,9 @@ pub struct FileTreeToolbarState {
     /// Screen rect of each item drawn on the toolbar row (just the expand button while the sidebar is a rail).
     pub rects: Vec<(Rect, ToolbarAction)>,
     pub hovered: Option<ToolbarAction>,
+    /// The item the keyboard is on (arrow keys from the top of the file list); drawn like a hover. Only meaningful
+    /// while the sidebar is focused on the plain file-tree screen (`App::toolbar_keyboard_focus`).
+    pub keyboard_focus: Option<ToolbarAction>,
     pub dropdown_open: bool,
     pub sidebar_collapsed: bool,
     /// The open drop-down's rows (written when it opens).
@@ -147,6 +150,57 @@ impl App {
     /// The toolbar reacts to the mouse only on the plain file-tree screen: no dialog, picker or edit mode.
     pub fn toolbar_active(&self) -> bool {
         self.editor.mode == Mode::Normal && self.state.dialog == DialogState::None && !self.state.show_welcome && !self.state.show_changelog && !self.state.zen_mode && matches!(self.search.search_picker, SearchPickerState::Closed)
+    }
+
+    /// The toolbar item the keyboard is on, if any: only while the sidebar is focused and nothing is covering it.
+    pub fn toolbar_keyboard_focus(&self) -> Option<ToolbarAction> {
+        self.state.toolbar.keyboard_focus.filter(|_| self.state.focus == Focus::Sidebar && self.toolbar_active())
+    }
+
+    /// Whether the keyboard is on the toolbar (the list's selection is then hidden and list commands are off).
+    pub fn toolbar_has_keyboard_focus(&self) -> bool {
+        self.toolbar_keyboard_focus().is_some()
+    }
+
+    /// The items currently drawn on the toolbar row, left to right: just the expand button on the rail, otherwise
+    /// the directory switcher followed by the buttons.
+    pub fn toolbar_items(&self) -> Vec<ToolbarAction> {
+        if self.is_sidebar_minimized() {
+            return vec![ToolbarAction::ToggleSidebar];
+        }
+        let mut items = vec![ToolbarAction::DirectorySwitcher];
+        items.extend_from_slice(self.toolbar_buttons());
+        items
+    }
+
+    /// Put the keyboard on the toolbar's first item.
+    pub fn enter_toolbar_focus(&mut self) {
+        self.state.toolbar.keyboard_focus = self.toolbar_items().first().copied();
+    }
+
+    pub fn leave_toolbar_focus(&mut self) {
+        self.state.toolbar.keyboard_focus = None;
+    }
+
+    /// Move the keyboard focus `delta` items along the row (stops at the ends).
+    pub fn toolbar_focus_move(&mut self, delta: isize) {
+        let items = self.toolbar_items();
+        let Some(current) = self.state.toolbar.keyboard_focus else { return };
+        let position = items.iter().position(|item| *item == current).unwrap_or(0) as isize;
+        self.state.toolbar.keyboard_focus = items.get((position + delta).clamp(0, items.len() as isize - 1) as usize).copied();
+    }
+
+    /// "Up" in the sidebar: the previous list item, or, from the first item (or an empty list), onto the toolbar.
+    /// A held key does not enter the toolbar: like it, it stops at the top.
+    pub fn sidebar_move_up(&mut self) {
+        let at_top = self.vault.sidebar_items.is_empty() || self.vault.selected_sidebar_index == 0;
+        if at_top && self.toolbar_active() {
+            if !self.state.key_is_repeat {
+                self.enter_toolbar_focus();
+            }
+            return;
+        }
+        self.previous_sidebar_item();
     }
 
     /// The toolbar's buttons, left to right after the directory switcher (design files need developer mode).
