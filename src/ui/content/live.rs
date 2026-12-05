@@ -440,6 +440,8 @@ pub fn render_live_editor(f: &mut Frame, app: &mut App, layout: EditorLayout) {
     let (shift, width) = app.editor.live.layout.map_or((0, 0), |key| (key.shift, key.width));
     let shift = shift.min(inner.width);
     let width = width.min(inner.width - shift);
+    // Row highlighting belongs to editing; the design documentation pane shown without a cursor has none.
+    let editing = app.editor.mode == crate::app::Mode::Edit;
     app.begin_image_frame();
     for piece in plan(app, view_height) {
         match piece {
@@ -450,10 +452,35 @@ pub fn render_live_editor(f: &mut Frame, app: &mut App, layout: EditorLayout) {
             Piece::Rendered { start, model, clip, y, rows } => {
                 let area = Rect { x: inner.x + shift, y: inner.y + y, width, height: rows };
                 render_block(f, app, &model, start, area, clip);
+                if editing {
+                    if let Some((top, bottom)) = app.editor.hover_row().and_then(|hover| hovered_item_rows(&model.heights, clip, (area.y, rows), hover)) {
+                        app.editor.tint_hovered_rows(f.buffer_mut(), inner, top, bottom);
+                    }
+                }
             }
         }
     }
     app.finish_image_frame();
+}
+
+/// The screen rows `top..bottom` of the rendered item under screen row `hover`, for a block drawn from screen row
+/// `place.0` for `place.1` rows with its first `clip` rows scrolled off above (`heights` = rows per item). An item
+/// is a source line, so a wrapped paragraph is tinted whole. `None` when the pointer is not on an item of the block.
+fn hovered_item_rows(heights: &[u16], clip: usize, place: (u16, u16), hover: u16) -> Option<(i32, i32)> {
+    let (area_y, rows) = place;
+    let (shown_top, shown_bottom) = (i32::from(area_y), i32::from(area_y) + i32::from(rows));
+    if !(shown_top..shown_bottom).contains(&i32::from(hover)) {
+        return None;
+    }
+    let mut item_top = shown_top - clip as i32;
+    for &height in heights {
+        let item_bottom = item_top + i32::from(height);
+        if (item_top..item_bottom).contains(&i32::from(hover)) {
+            return Some((item_top, item_bottom));
+        }
+        item_top = item_bottom;
+    }
+    None
 }
 
 /// Draw rendered block `model` (source line `start`) into `area`, its first `clip` rows scrolled off above.
@@ -643,6 +670,19 @@ mod tests {
         assert_eq!(blocks(text), vec![(0, 1, Heal::None), (1, 3, Heal::Fence), (3, 4, Heal::None), (4, 5, Heal::None), (5, 7, Heal::Math(DisplayMathDelimiter::Dollar)), (7, 8, Heal::None), (8, 9, Heal::None)]);
         assert_eq!(preview_text(&["```rust", "fn a()"], Heal::Fence), "```rust\nfn a()\n```");
         assert_eq!(preview_text(&["$$", "\\frac{1}{2"], Heal::Math(DisplayMathDelimiter::Dollar)), "$$\n\\frac{1}{2\n}$$");
+    }
+
+    #[test]
+    fn hovering_a_rendered_row_selects_the_whole_item_it_belongs_to() {
+        // Items of 1, 3 and 2 rows drawn from screen row 10, nothing scrolled off.
+        let heights = [1, 3, 2];
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 10), Some((10, 11)));
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 12), Some((11, 14)), "any row of a wrapped item");
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 15), Some((14, 16)));
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 16), None, "below the block");
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 9), None, "above the block");
+        // The first two rows are scrolled off: the 3-row item shows only its last row, at the pane top.
+        assert_eq!(hovered_item_rows(&heights, 2, (10, 4), 10), Some((9, 12)));
     }
 
     #[test]

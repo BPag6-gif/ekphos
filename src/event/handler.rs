@@ -24,6 +24,8 @@ mod footer;
 mod graph;
 mod helix;
 #[cfg(test)]
+mod line_highlight_tests;
+#[cfg(test)]
 mod live_editor_tests;
 mod mouse;
 #[cfg(test)]

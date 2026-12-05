@@ -122,6 +122,7 @@ impl Editor {
             let line = self.buffer.line(row).unwrap_or("");
             let is_cursor_line = row == cursor_pos.row;
             let line_len = line.chars().count();
+            let line_top = screen_y;
             let first_row_drawn = screen_y >= top_y;
             if let Some(ln_str) = self.get_line_number_str(row, cursor_pos.row).filter(|_| first_row_drawn) {
                 let ln_style = if is_cursor_line { self.line_number_style.add_modifier(Modifier::BOLD) } else { self.line_number_style };
@@ -141,6 +142,7 @@ impl Editor {
                         cell.set_style(self.selection_style.add_modifier(Modifier::REVERSED));
                     }
                 }
+                self.tint_line_rows(buf, area, line_top, screen_y + 1, is_cursor_line);
                 screen_y += 1;
                 let Some(next_row) = self.next_visible_row(row) else { break };
                 row = next_row;
@@ -151,6 +153,7 @@ impl Editor {
             let mut is_wrapped_continuation = false;
             while chars.peek().is_some() {
                 if screen_y >= bottom_y {
+                    self.tint_line_rows(buf, area, line_top, screen_y, is_cursor_line);
                     return;
                 }
                 let y = row_cell_y(screen_y, top_y);
@@ -218,6 +221,7 @@ impl Editor {
                 is_wrapped_continuation = true;
                 screen_y += 1;
             }
+            self.tint_line_rows(buf, area, line_top, screen_y, is_cursor_line);
             let Some(next_row) = self.next_visible_row(row) else { break };
             row = next_row;
         }
@@ -305,6 +309,7 @@ impl Editor {
                     cell.set_style(self.line_number_style.add_modifier(Modifier::BOLD));
                 }
             }
+            self.tint_line_rows(buf, area, i32::from(y), i32::from(y) + 1, is_cursor_line);
             y += 1;
             let Some(next_row) = self.next_visible_row(row) else { break };
             row = next_row;
