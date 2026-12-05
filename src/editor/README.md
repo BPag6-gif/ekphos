@@ -81,6 +81,8 @@ set_line_wrap(enabled: bool)
 set_block(block: Block)
 set_selection_style(style: Style)
 set_cursor_line_style(style: Style)
+set_line_highlight(highlight: Option<LineHighlight>)  // cursor-line / hover-line background tints
+set_hover_row(row: Option<u16>) -> bool  // terminal row under the pointer; true when it changed
 
 // Query
 iter_lines() -> impl Iterator<Item = &str>

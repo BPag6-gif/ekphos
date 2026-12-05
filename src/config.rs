@@ -29,6 +29,8 @@ pub struct Config {
     pub general: GeneralConfig,
     pub editor: EditorConfig,
     pub keybindings: KeybindingsConfig,
+    #[serde(skip_serializing_if = "ContentConfig::is_default")]
+    pub content: ContentConfig,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub frontmatter_templates: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -96,6 +98,31 @@ pub struct GeneralConfig {
     pub floating_cursor: bool,
     #[serde(default)]
     pub style: StyleMode,
+}
+/// How the rendered note draws its content (`[content]` in the config file).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentConfig {
+    /// Spaces after each blockquote bar: every nesting level of a quote is a `┃` plus this many spaces
+    /// (1 = the standard `┃ `). Values above [`ContentConfig::MAX_BLOCKQUOTE_INDENT`] are capped.
+    #[serde(default = "default_blockquote_indent")]
+    pub blockquote_indent: u16,
+}
+impl ContentConfig {
+    pub const MAX_BLOCKQUOTE_INDENT: u16 = 8;
+    pub fn effective_blockquote_indent(&self) -> usize {
+        self.blockquote_indent.min(Self::MAX_BLOCKQUOTE_INDENT) as usize
+    }
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+impl Default for ContentConfig {
+    fn default() -> Self {
+        Self { blockquote_indent: default_blockquote_indent() }
+    }
+}
+fn default_blockquote_indent() -> u16 {
+    1
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EditorConfig {
@@ -353,6 +380,8 @@ struct ConfigFile {
     #[serde(default)]
     keybindings: KeybindingsConfig,
     #[serde(default)]
+    content: ContentConfig,
+    #[serde(default)]
     frontmatter_templates: BTreeMap<String, String>,
     #[serde(default)]
     syntax_themes: BTreeMap<String, String>,
@@ -365,7 +394,7 @@ impl<'de> Deserialize<'de> for Config {
         D: serde::Deserializer<'de>,
     {
         let file = ConfigFile::deserialize(deserializer)?;
-        Ok(Self { general: file.general.unwrap_or(file.legacy_general), editor: file.editor, keybindings: file.keybindings, frontmatter_templates: file.frontmatter_templates, syntax_themes: file.syntax_themes })
+        Ok(Self { general: file.general.unwrap_or(file.legacy_general), editor: file.editor, keybindings: file.keybindings, content: file.content, frontmatter_templates: file.frontmatter_templates, syntax_themes: file.syntax_themes })
     }
 }
 impl Config {
@@ -703,6 +732,12 @@ pub struct EditorColors {
     pub bold: String,
     #[serde(default = "defaults::info")]
     pub italic: String,
+    /// Background of the line holding the cursor; derived from the base background when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_line: Option<String>,
+    /// Background of the line under the mouse pointer; derived from the base background when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hover_line: Option<String>,
 }
 mod defaults {
     pub fn background() -> String {
@@ -827,6 +862,8 @@ impl Default for EditorColors {
             list_marker: defaults::secondary(),
             bold: defaults::warning(),
             italic: defaults::info(),
+            active_line: None,
+            hover_line: None,
         }
     }
 }
@@ -1043,11 +1080,16 @@ pub struct EditorTheme {
     pub list_marker: Color,
     pub bold: Color,
     pub italic: Color,
+    /// Background of the editor line holding the cursor.
+    pub active_line_bg: Color,
+    /// Background of the editor line under the mouse pointer (subtler than `active_line_bg`).
+    pub hover_line_bg: Color,
 }
 impl Theme {
     pub fn from_file(tf: &ThemeFile) -> Self {
         let background_secondary = parse_hex_color(&tf.base.background_secondary);
         let flat_surface = tf.ui.flat.surface.as_deref().map_or(background_secondary, parse_hex_color);
+        let (derived_active_line, derived_hover_line) = derive_line_highlights(parse_hex_color(&tf.base.background), parse_hex_color(&tf.ui.selection));
         Self {
             background: parse_hex_color(&tf.base.background),
             background_secondary,
@@ -1111,6 +1153,8 @@ impl Theme {
                 match_count: parse_hex_color(&tf.ui.search.match_count),
             },
             editor: EditorTheme {
+                active_line_bg: tf.ui.editor.active_line.as_deref().map_or(derived_active_line, parse_hex_color),
+                hover_line_bg: tf.ui.editor.hover_line.as_deref().map_or(derived_hover_line, parse_hex_color),
                 heading1: parse_hex_color(&tf.ui.editor.heading1),
                 heading2: parse_hex_color(&tf.ui.editor.heading2),
                 heading3: parse_hex_color(&tf.ui.editor.heading3),
@@ -1168,6 +1212,40 @@ fn parse_hex_color(hex: &str) -> Color {
     }
     Color::White
 }
+/// Approximate RGB of a colour the line-highlight maths can reason about; `None` for the terminal default
+/// (`Reset`) and indexed colours, whose real value is unknown.
+fn approx_rgb(color: Color) -> Option<(u8, u8, u8)> {
+    match color {
+        Color::Rgb(r, g, b) => Some((r, g, b)),
+        Color::Black => Some((0, 0, 0)),
+        Color::White => Some((255, 255, 255)),
+        Color::Gray => Some((192, 192, 192)),
+        Color::DarkGray => Some((128, 128, 128)),
+        _ => None,
+    }
+}
+
+/// Fraction of the way toward the contrasting extreme for the active (cursor) line and the hover line.
+const ACTIVE_LINE_BLEND: f32 = 0.08;
+const HOVER_LINE_BLEND: f32 = 0.035;
+/// Last resort when neither the base nor the hint colour is known (terminal-default background): neutral greys
+/// that read on the usual dark terminal.
+const UNKNOWN_BASE_LINES: (Color, Color) = (Color::Rgb(60, 60, 60), Color::Rgb(44, 44, 44));
+
+/// The active-line and hover-line backgrounds for an editor drawn on `base`: a dark base is lightened, a light
+/// base darkened (active about 8% toward white/black, hover about 3.5%, so hover stays closer to the base).
+/// When `base` is not a concrete colour (terminal default), the same maths runs on `hint` (a palette colour
+/// such as the theme background); with neither known a neutral grey pair is returned.
+pub fn derive_line_highlights(base: Color, hint: Color) -> (Color, Color) {
+    let Some((r, g, b)) = approx_rgb(base).or_else(|| approx_rgb(hint)) else { return UNKNOWN_BASE_LINES };
+    let luminance = (0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)) / 255.0;
+    let target = if luminance < 0.5 { 255.0 } else { 0.0 };
+    let shade = |amount: f32| {
+        let blend = |channel: u8| (f32::from(channel) + (target - f32::from(channel)) * amount).round() as u8;
+        Color::Rgb(blend(r), blend(g), blend(b))
+    };
+    (shade(ACTIVE_LINE_BLEND), shade(HOVER_LINE_BLEND))
+}
 fn lighten(color: Color, amount: u8) -> Color {
     match color {
         Color::Rgb(r, g, b) => Color::Rgb(r.saturating_add(amount), g.saturating_add(amount), b.saturating_add(amount)),
@@ -1178,6 +1256,58 @@ fn lighten(color: Color, amount: u8) -> Color {
 mod tests {
     use super::*;
     use crate::keybindings::{AppCommand, Keymap};
+    fn channels(color: Color) -> (u8, u8, u8) {
+        approx_rgb(color).expect("derived line colours are concrete RGB")
+    }
+    #[test]
+    fn line_highlights_lighten_dark_bases_with_hover_closer_to_the_base() {
+        let base = Color::Rgb(26, 26, 36);
+        let (active, hover) = derive_line_highlights(base, Color::Reset);
+        let (b, a, h) = (channels(base), channels(active), channels(hover));
+        assert!(a.0 > h.0 && h.0 > b.0 && a.1 > h.1 && h.1 > b.1 && a.2 > h.2 && h.2 > b.2, "{b:?} < {h:?} < {a:?}");
+    }
+    #[test]
+    fn line_highlights_darken_light_bases_with_hover_closer_to_the_base() {
+        let base = Color::Rgb(239, 241, 245);
+        let (active, hover) = derive_line_highlights(base, Color::Reset);
+        let (b, a, h) = (channels(base), channels(active), channels(hover));
+        assert!(a.0 < h.0 && h.0 < b.0 && a.1 < h.1 && h.1 < b.1 && a.2 < h.2 && h.2 < b.2, "{a:?} < {h:?} < {b:?}");
+    }
+    #[test]
+    fn line_highlights_for_a_terminal_default_base_follow_the_hint_or_fall_back_to_greys() {
+        let hint = Color::Rgb(250, 250, 250);
+        assert_eq!(derive_line_highlights(Color::Reset, hint), derive_line_highlights(hint, Color::Reset), "the hint stands in for the unknown base");
+        let (active, hover) = derive_line_highlights(Color::Reset, Color::Reset);
+        assert_eq!((active, hover), UNKNOWN_BASE_LINES);
+        assert_ne!(active, hover);
+        assert!(matches!(derive_line_highlights(Color::Black, Color::Reset).0, Color::Rgb(20, 20, 20)), "a pure black base still gets a visible line");
+    }
+    #[test]
+    fn themes_derive_line_highlights_and_files_may_override_them() {
+        let theme = Theme::from_file(&ThemeFile::default());
+        assert_eq!((theme.editor.active_line_bg, theme.editor.hover_line_bg), derive_line_highlights(theme.background, theme.selection));
+        assert_ne!(theme.editor.active_line_bg, theme.background);
+        let overridden: ThemeFile = toml::from_str("[ui.editor]\nactive_line = '#112233'\nhover_line = '#223344'").unwrap();
+        let theme = Theme::from_file(&overridden);
+        assert_eq!((theme.editor.active_line_bg, theme.editor.hover_line_bg), (Color::Rgb(0x11, 0x22, 0x33), Color::Rgb(0x22, 0x33, 0x44)));
+    }
+    #[test]
+    fn blockquote_indent_defaults_to_one_space_and_is_capped() {
+        let config = Config::default();
+        assert_eq!(config.content.blockquote_indent, 1);
+        assert_eq!(config.content.effective_blockquote_indent(), 1);
+        let older: Config = toml::from_str("[general]\ntheme = \"ekphos-dawn\"\n").unwrap();
+        assert_eq!(older.content.effective_blockquote_indent(), 1);
+        let wide: Config = toml::from_str("[content]\nblockquote_indent = 3\n").unwrap();
+        assert_eq!(wide.content.effective_blockquote_indent(), 3);
+        let tight: Config = toml::from_str("[content]\nblockquote_indent = 0\n").unwrap();
+        assert_eq!(tight.content.effective_blockquote_indent(), 0);
+        let huge: Config = toml::from_str("[content]\nblockquote_indent = 500\n").unwrap();
+        assert_eq!(huge.content.effective_blockquote_indent(), 8);
+        assert!(!toml::to_string(&Config::default()).unwrap().contains("blockquote_indent"), "the default is not written out");
+        assert!(toml::to_string(&wide).unwrap().contains("blockquote_indent = 3"));
+    }
+
     #[test]
     fn big_headings_default_on_and_older_configs_without_the_key_keep_it_on() {
         let config: Config = toml::from_str("notes_dir = '/tmp/notes'").unwrap();

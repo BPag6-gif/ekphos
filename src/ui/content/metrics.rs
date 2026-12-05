@@ -15,8 +15,10 @@ pub(super) struct ItemMetrics<'a> {
     pub(super) document: &'a DocumentSnapshot,
     pub(super) tables: &'a [TableMetadata],
     pub(super) link_ranges: &'a [DocumentLinkRange],
-    /// Headings are drawn as 2-row big text (Kitty text sizing); see `big_heading`.
+    /// Headings H1-H3 are drawn as 2-3 row big text (Kitty text sizing); see `big_heading`.
     pub(super) big_headings: bool,
+    /// Spaces after each blockquote bar (`content.blockquote_indent`).
+    pub(super) quote_indent: usize,
 }
 
 /// Per-item render state the height also depends on.
@@ -78,8 +80,20 @@ impl ItemMetrics<'_> {
     pub(super) fn text_height(&self, index: usize, item: &ContentItem, inline_math: &[InlineMathRenderState]) -> u16 {
         let theme = self.theme;
         match item {
-            ContentItem::TextLine { range, .. } => {
+            ContentItem::TextLine { range, callout, .. } => {
                 let line = normalize_whitespace(self.document.slice(*range));
+                if callout.is_some() || line.starts_with('>') {
+                    if let Some(quote) = crate::core::markdown::quote_line(&line) {
+                        if !inline_math.is_empty() || self.inline_image_count(index) == 0 {
+                            // Measured from the very rows the renderer draws.
+                            let draw = QuoteDraw { theme, callout: *callout, indent: self.quote_indent, available_width: (self.width as usize).saturating_sub(1), selected: None, validator: None::<fn(&str) -> bool>, math_states: inline_math };
+                            let rows = draw.lines(&line, "  ", None).map_or(1, |rows| inline_math_visual_height(&rows, inline_math));
+                            return rows.min(self.max_item_height);
+                        }
+                        let prose = inline_prose_text_with_math(quote.body, theme, inline_math);
+                        return if prose.is_empty() { 0 } else { self.prose_height(&prose, 2 + quote.depth * (1 + self.quote_indent)) };
+                    }
+                }
                 if self.big_headings && inline_math.is_empty() && self.inline_image_count(index) == 0 {
                     if let Some(plan) = big_heading::plan(&line, self.width, self.max_item_height) {
                         return plan.height();
@@ -94,9 +108,6 @@ impl ItemMetrics<'_> {
                         }
                         spans.push(Span::raw("• "));
                         spans.extend(parse_inline_formatting_with_math::<fn(&str) -> bool>(body, theme, None, None, inline_math));
-                    } else if let Some(body) = line.strip_prefix("> ") {
-                        spans.push(Span::raw("┃ "));
-                        spans.extend(parse_inline_formatting_with_math::<fn(&str) -> bool>(body, theme, None, None, inline_math));
                     } else {
                         spans.extend(parse_inline_formatting_with_math::<fn(&str) -> bool>(&line, theme, None, None, inline_math));
                     }
@@ -105,7 +116,6 @@ impl ItemMetrics<'_> {
                 if self.inline_image_count(index) == 0 {
                     self.prose_height(&inline_math_layout_source(prose_source, inline_math), prefix_len)
                 } else {
-                    let prose_source = prose_source.strip_prefix("> ").unwrap_or(prose_source);
                     let prose = inline_prose_text_with_math(prose_source, theme, inline_math);
                     if prose.is_empty() {
                         0
@@ -133,7 +143,7 @@ impl ItemMetrics<'_> {
                     self.prose_height(&prose, 6 + *indent as usize)
                 }
             }
-            ContentItem::Callout { range, .. } => callout_header_height(self.document.slice(*range), self.width, theme).min(self.max_item_height),
+            ContentItem::Callout { range, .. } => callout_header_height(self.document.slice(*range), self.width, theme, self.quote_indent).min(self.max_item_height),
             _ => 0,
         }
     }

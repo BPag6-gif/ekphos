@@ -42,6 +42,8 @@ pub(crate) use links::detect_bare_url_len;
 pub use live::{live_editor_active, prepare_live_editor, render_live_editor, LiveEditorState};
 use metrics::*;
 use search_highlights::*;
+#[allow(unused_imports)] // consumed by text selection in the read-only note view (follow-up)
+pub(crate) use source_map::view_source_position;
 pub(crate) use tables::cell_visible_width;
 use tables::*;
 pub(crate) use wrapping::content_item_click_col;
@@ -55,6 +57,8 @@ struct RenderContext<'a> {
     selected_link: usize,
     has_link: bool,
     big: BigMode,
+    /// Spaces after each blockquote bar (`content.blockquote_indent`).
+    quote_indent: usize,
 }
 
 /// Whether a heading may be drawn as big text (Kitty text sizing) in this render call.
@@ -69,11 +73,16 @@ enum BigMode {
 
 impl<'a> RenderContext<'a> {
     fn new(theme: &'a Theme, area: Rect, is_cursor: bool, selected_link: usize, has_link: bool) -> Self {
-        Self { theme, area, is_cursor, selected_link, has_link, big: BigMode::Off }
+        Self { theme, area, is_cursor, selected_link, has_link, big: BigMode::Off, quote_indent: 1 }
     }
 
     fn with_big(mut self, mode: BigMode) -> Self {
         self.big = mode;
+        self
+    }
+
+    fn with_quote_indent(mut self, indent: usize) -> Self {
+        self.quote_indent = indent;
         self
     }
 }

@@ -217,22 +217,63 @@ fn rendered_heading_blocks_are_big_and_the_cursor_block_stays_raw_source() {
     fixture.cursor_to(2, 1);
     let cells = big_cells(&fixture);
     assert_eq!(cells.len(), 1, "{:?}", fixture.rows());
-    assert!(cells[0].2.contains("\x1b]66;s=2:n=7:d=8:w=7:v=2;Heading "), "{:?}", cells[0].2);
-    assert_eq!(fixture.row_with("Some text"), Some(3), "the big heading took two rows, the block height follows");
+    assert!(cells[0].2.contains("\x1b]66;s=3:n=3:d=4:w=3:v=2;Head"), "{:?}", cells[0].2);
+    assert_eq!(fixture.row_with("Some text"), Some(4), "the big H2 took three rows, the block height follows");
     // Cursor into the heading: raw source at normal size, no multicell glyph.
     fixture.cursor_to(0, 3);
     assert!(big_cells(&fixture).is_empty());
     assert!(fixture.has("## Heading two"), "{:#?}", fixture.rows());
     assert_eq!(fixture.row_with("Some text"), Some(2));
-    // Back out: big again, and the editor's own row geometry agrees with what is drawn (a click on the second
-    // heading row lands in the heading block).
+    // Back out: big again, and the editor's own row geometry agrees with what is drawn (a click on any of the
+    // heading's three rows lands in the heading block).
     fixture.cursor_to(2, 0);
     assert_eq!(big_cells(&fixture).len(), 1);
     let area = fixture.app.editor.editor_area;
-    let heading_row = fixture.row_with("Some text").unwrap() as u16 - 1;
-    assert_eq!(heading_row, 2, "blank line is the row above the text");
-    fixture.click(area.x + 8, area.y + 2);
-    assert_eq!(fixture.app.editor.cursor().0, 0, "click on the heading's second row targets the heading line");
+    let text_row = fixture.row_with("Some text").unwrap() as u16;
+    assert_eq!(text_row, 4, "blank line is the row above the text");
+    for row in 0..3u16 {
+        fixture.cursor_to(2, 0);
+        fixture.click(area.x + 8, area.y + 1 + row);
+        assert_eq!(fixture.app.editor.cursor().0, 0, "click on row {row} of the heading targets the heading line");
+    }
+    // An H3 is a two-row block: the text below follows after two rows and a blank.
+    let mut fixture = LiveApp::new("### Heading three\n\nSome text\n", 20);
+    fixture.app.state.big_text_supported = true;
+    fixture.cursor_to(2, 1);
+    let cells = big_cells(&fixture);
+    assert_eq!(cells.len(), 1);
+    assert!(cells[0].2.contains("\x1b]66;s=2:n=3:d=4:w=3:v=2;Head"), "{:?}", cells[0].2);
+    assert_eq!(fixture.row_with("Some text"), Some(3), "the big H3 took two rows");
+    // H4 stays at normal size: no glyph, one row.
+    let mut fixture = LiveApp::new("#### Heading four\n\nSome text\n", 20);
+    fixture.app.state.big_text_supported = true;
+    fixture.cursor_to(2, 1);
+    assert!(big_cells(&fixture).is_empty());
+    assert_eq!(fixture.row_with("Some text"), Some(2));
+}
+
+#[test]
+fn rendered_nested_quotes_use_the_configured_step_and_clicks_land_on_the_clicked_word() {
+    for indent in [1u16, 3] {
+        let mut fixture = LiveApp::new("first\n\n> > quoted words here\n\nlast\n", 20);
+        fixture.app.state.config.content.blockquote_indent = indent;
+        fixture.cursor_to(0, 0);
+        let bars = format!("┃{}", " ".repeat(indent as usize)).repeat(2);
+        let row = fixture.row_with(&format!("{bars}quoted words here")).unwrap_or_else(|| panic!("indent {indent}: {:#?}", fixture.rows()));
+        let area = fixture.app.editor.editor_area;
+        let column = fixture.rows()[row][..fixture.rows()[row].find("words").unwrap()].chars().count() as u16;
+        fixture.click(area.x + 1 + column, area.y + 1 + row as u16);
+        assert_eq!(fixture.app.editor.cursor(), (2, "> > quoted ".len()), "indent {indent}: a click on a word of a nested quote lands on that word");
+    }
+}
+
+#[test]
+fn the_raw_cursor_block_of_a_nested_quote_keeps_its_source_markers() {
+    let mut fixture = LiveApp::new("first\n\n> > > deep quote\n", 20);
+    fixture.cursor_to(2, 0);
+    assert!(fixture.has("> > > deep quote"), "{:#?}", fixture.rows());
+    fixture.cursor_to(0, 0);
+    assert!(fixture.has("┃ ┃ ┃ deep quote") && !fixture.has(">"), "{:#?}", fixture.rows());
 }
 
 // ---- Clicks land on the source character under the pointer (rendered x -> source column) ----
@@ -318,24 +359,28 @@ fn clicks_in_headings_land_on_the_character_under_the_pointer() {
 
 #[test]
 fn clicks_in_big_headings_follow_the_scaled_cells() {
-    let mut fixture = LiveApp::new("first\n\n# Hello world there\n\n## Heading two here\n", 24);
+    let mut fixture = LiveApp::new("first\n\n# Hello world\n\n## Heading two here\n", 30);
     fixture.app.state.big_text_supported = true;
     fixture.cursor_to(0, 0);
     let cells = big_cells(&fixture);
     assert_eq!(cells.len(), 2, "two big headings: {:#?}", fixture.rows());
-    // H1: 2 cells per character, after the 4 marker columns.
+    // H1 is 3 rows tall and 3 cells per character.
     let (x, y, _) = &cells[0];
-    fixture.click(x + 2 * 6, *y);
-    assert_eq!(fixture.app.editor.cursor(), (2, 8), "`# Hello world`: the `w` is character 6 at 12 cells");
-    fixture.cursor_to(0, 0);
-    let (x, y, _) = &cells[0];
-    fixture.click(x + 2 * 6 + 1, *y + 1);
-    assert_eq!(fixture.app.editor.cursor(), (2, 8), "the second row of the big line maps the same, and the second cell of a character is that character");
-    // H2: 1.75 cells per character (8 characters take 14 cells).
+    fixture.click(x + 3 * 6, *y);
+    assert_eq!(fixture.app.editor.cursor(), (2, 8), "`# Hello world`: the `w` is character 6 at cell 18");
+    for row in 1..3 {
+        fixture.cursor_to(0, 0);
+        fixture.click(x + 3 * 6 + 2, *y + row);
+        assert_eq!(fixture.app.editor.cursor(), (2, 8), "every row of the big line maps the same, and the last cell of a character is that character");
+    }
+    // H2 is 2.25 cells per character (4 characters take 9 cells).
     fixture.cursor_to(0, 0);
     let (x, y, _) = &cells[1];
-    fixture.click(x + 7, *y);
-    assert_eq!(fixture.app.editor.cursor(), (4, 7), "`## Heading two`: cell 7 is character 4 (`i`... of `Heading`)");
+    fixture.click(x + 9, y + 2);
+    assert_eq!(fixture.app.editor.cursor(), (4, 7), "`## Heading two`: cell 9 starts the second chunk, character 4");
+    fixture.cursor_to(0, 0);
+    fixture.click(x + 8, *y);
+    assert_eq!(fixture.app.editor.cursor(), (4, 6), "cell 8 is the last cell of the first chunk's 4th character");
 }
 
 #[test]
@@ -447,4 +492,17 @@ fn clicks_in_tables_callouts_and_code_map_per_cell_and_per_line() {
     assert_eq!(fixture.click_on("bold", 1), (7, 10), "callout body behind the hidden markers");
     fixture.cursor_to(0, 0);
     assert_eq!(fixture.click_on("let", 4), (10, 4), "code line: `let a = 1;` the `a`");
+}
+
+#[test]
+fn clicks_in_nested_quotes_skip_every_bar() {
+    // `> > nested *em* text`: the `x` of text is column 18; each level draws `┃ `.
+    let mut fixture = click_fixture(&["> > nested *em* text", ">>> deep word"], 20);
+    assert_eq!(fixture.click_on("text", 2), (2, 18));
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("em", 1), (2, 13));
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("word", 1), (4, 10), "`>>> deep word`: the `o`");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("deep", 0), (4, 4), "three bars hide `>>> `");
 }

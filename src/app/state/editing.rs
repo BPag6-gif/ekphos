@@ -193,6 +193,8 @@ impl App {
             text_style = text_style.bg(bg);
         }
         self.editor.set_text_style(text_style);
+        let theme = &self.state.theme;
+        self.editor.set_line_highlight(Some(crate::editor::LineHighlight { active: theme.editor.active_line_bg, hover: theme.editor.hover_line_bg, base: text_style.bg.unwrap_or(theme.background) }));
         if self.state.config.editor.mode == EditingMode::Standard {
             self.editor.block_accent = self.state.theme.success;
             if self.state.zen_mode {

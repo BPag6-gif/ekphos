@@ -19,7 +19,7 @@ use ratatui::buffer::Buffer;
 use ratatui::Terminal;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// What mapping the items of one block needs besides the item.
+/// What mapping the items of one document (a live block or the whole read-only note) needs besides the item.
 pub(super) struct MapContext<'a> {
     pub(super) app: &'a App,
     pub(super) theme: &'a Theme,
@@ -27,12 +27,87 @@ pub(super) struct MapContext<'a> {
     pub(super) items: &'a [ContentItem],
     pub(super) tables: &'a [TableMetadata],
     pub(super) link_ranges: &'a [DocumentLinkRange],
-    pub(super) inline_math: &'a [Vec<InlineMathRenderState>],
-    pub(super) heights: &'a [u16],
-    pub(super) text_heights: &'a [u16],
-    /// Width of the block's drawing rect.
+    /// Width of the drawing rect the items are laid out in.
     pub(super) width: u16,
     pub(super) big_headings: bool,
+    /// Spaces after each blockquote bar.
+    pub(super) quote_indent: usize,
+}
+
+/// What one item's rows depend on besides the shared [`MapContext`].
+#[derive(Clone, Copy)]
+pub(super) struct ItemInputs<'a> {
+    pub(super) inline_math: &'a [InlineMathRenderState],
+    /// Rows of the item and of its text part (see `ItemMetrics`).
+    pub(super) height: u16,
+    pub(super) text_height: u16,
+}
+
+/// The source column where the body of a line item starts (after its `# `, `- `, `> ` marker or task box):
+/// where a click on a row that shows no source characters puts the cursor.
+pub(super) fn item_text_col(document: &DocumentSnapshot, item: &ContentItem) -> usize {
+    let line = document.line(item.source_line()).unwrap_or("");
+    match item {
+        ContentItem::TextLine { heading_level, callout: None, .. } => {
+            if *heading_level > 0 || line.starts_with('#') {
+                let start = line.find(' ').map_or(line.len(), |space| space + 1);
+                return line[..start].chars().count();
+            }
+            if let Some(quoted) = crate::core::markdown::quote_line(line) {
+                return line[..quoted.body_start].chars().count();
+            }
+            line[..crate::core::markdown::block_content_start(line)].chars().count()
+        }
+        ContentItem::TaskItem { text, .. } => {
+            let line_start = document.line_range(item.source_line()).map_or(0, |range| range.start());
+            let start = text.start().saturating_sub(line_start).min(line.len());
+            line.get(..start).map_or(0, |prefix| prefix.chars().count())
+        }
+        _ => 0,
+    }
+}
+
+/// Where `(row, x)` of rendered item `index` points in the source: `(source line, character column)`.
+/// `row` counts from the item's first row (rows past the item's last map to it) and `x` from the item's left
+/// edge. Shared by the live editor (through its cached per-row maps) and any other view of rendered items,
+/// such as selecting text in the read-only note.
+pub(super) fn item_source_position(cx: &MapContext<'_>, index: usize, inputs: ItemInputs<'_>, row: usize, x: usize) -> Option<(usize, usize)> {
+    let item = cx.items.get(index)?;
+    let maps = item_row_maps(cx, index, inputs);
+    let line = item.source_line();
+    let line_len = cx.document.line(line).map_or(0, |text| text.chars().count());
+    let col = match maps.get(row).or(maps.last()).and_then(|map| map.col_at(x)) {
+        Some(col) => col,
+        None => item_text_col(cx.document, item),
+    };
+    Some((line, col.min(line_len)))
+}
+
+/// Where `(row, x)` of rendered item `item_index` of the read-only note points in the source: `(source line,
+/// character column)`. `item_width` is the width of the rect the item is drawn in, `row` counts from the
+/// item's first screen row and `x` from its left edge (the note view draws item text from there, after the
+/// 2-column marker). Hidden markup, bullets, bars, checkboxes, wide characters, wrapped rows, big headings,
+/// quotes and table cells are all resolved from the item's own renderer (see the module docs), so selecting
+/// text in the note view can anchor on the exact source character. Items with nothing to map (images,
+/// dividers, math, diagrams) resolve to the start of their text. Meant for one call per mouse event: it
+/// renders only the one item.
+#[allow(dead_code)] // consumed by text selection in the read-only note view (follow-up)
+pub(crate) fn view_source_position(app: &App, item_index: usize, item_width: u16, row: usize, x: usize) -> Option<(usize, usize)> {
+    let document = app.document.active_document.as_ref()?;
+    let items = &app.document.content_items;
+    let item = items.get(item_index)?;
+    let theme = &app.state.theme;
+    let big_headings = app.big_headings_active();
+    let quote_indent = app.state.config.content.effective_blockquote_indent();
+    let metrics = ItemMetrics { theme, width: item_width, max_item_height: u16::MAX, image_height: app.state.config.effective_image_height(), inline_image_height: app.state.config.effective_inline_image_height(), document, tables: &app.document.document_tables, link_ranges: &app.document.document_link_ranges, big_headings, quote_indent };
+    let inline_math: Vec<InlineMathRenderState> = match item {
+        ContentItem::TextLine { range, heading_level: 0, .. } | ContentItem::TaskItem { text: range, .. } => (0..crate::core::markdown::inline_math(document.slice(*range)).len()).map(|expression| cached_inline_math_state(app, item_index, expression)).collect(),
+        _ => Vec::new(),
+    };
+    let text_height = metrics.text_height(item_index, item, &inline_math);
+    let height = metrics.item_height(item_index, item, text_height, ItemExtras { details_open: true, ..ItemExtras::default() });
+    let cx = MapContext { app, theme, document, items, tables: &app.document.document_tables, link_ranges: &app.document.document_link_ranges, width: item_width, big_headings, quote_indent };
+    item_source_position(&cx, item_index, ItemInputs { inline_math: &inline_math, height, text_height }, row, x)
 }
 
 /// Rows of an item taller than this are not mapped (a runaway scratch buffer helps nobody).
@@ -40,7 +115,7 @@ const MAX_SCRATCH_ROWS: u16 = 400;
 
 /// The map of every rendered row of item `index` (empty when the item has no mapping: its rows then point at
 /// the start of the item's source line).
-pub(super) fn item_row_maps(cx: &MapContext<'_>, index: usize) -> Vec<RowMap> {
+pub(super) fn item_row_maps(cx: &MapContext<'_>, index: usize, inputs: ItemInputs<'_>) -> Vec<RowMap> {
     let Some(item) = cx.items.get(index) else { return Vec::new() };
     let validator = |target: &str| cx.app.wiki_link_exists(target);
     let source_line = item.source_line();
@@ -50,20 +125,20 @@ pub(super) fn item_row_maps(cx: &MapContext<'_>, index: usize) -> Vec<RowMap> {
             let line = normalize_whitespace(raw);
             let (line_end, base) = line_geometry(cx.document, source_line, *range);
             let cols = Cols::new(raw, base);
-            let math = &cx.inline_math[index];
+            let math = inputs.inline_math;
             let chars = text_line_chars(cx, &line, *callout, math, &cols);
             if cx.big_headings && callout.is_none() && math.is_empty() && cx.link_ranges.get(index).is_none_or(|range| range.image_count == 0) {
-                let rows = cx.heights[index];
+                let rows = inputs.height;
                 if let Some(plan) = big_heading::plan(&line, cx.width, rows).filter(|plan| plan.height() == rows) {
                     return big_maps(&plan, &chars, line_end);
                 }
             }
-            if let Some(map) = fast_prefix(&line, *callout, math, cx.text_heights[index]).and_then(|prefix| single_row_map(&chars, prefix, line_end)) {
+            if let Some(map) = fast_prefix(&line, *callout, math, inputs.text_height).and_then(|prefix| single_row_map(&chars, prefix, line_end)) {
                 return vec![map];
             }
-            let rect = scratch_rect(cx, cx.text_heights[index]);
+            let rect = scratch_rect(cx, inputs.text_height);
             let rows = scratch(rect, |f| {
-                let _ = render_content_line(f, raw, RenderContext::new(cx.theme, rect, false, 0, false), Some(validator), None, math, *callout);
+                let _ = render_content_line(f, raw, RenderContext::new(cx.theme, rect, false, 0, false).with_quote_indent(cx.quote_indent), Some(validator), None, math, *callout);
             });
             align_rows(&rows, &chars, line_end)
         }
@@ -72,13 +147,13 @@ pub(super) fn item_row_maps(cx: &MapContext<'_>, index: usize) -> Vec<RowMap> {
             let expanded = expand_tabs(raw);
             let (line_end, base) = line_geometry(cx.document, source_line, *text);
             let cols = Cols::new(raw, base);
-            let math = &cx.inline_math[index];
+            let math = inputs.inline_math;
             let mut chars = Vec::new();
             inline_chars(&expanded, 0, &cols, cx.theme, math, &mut chars);
-            let rect = scratch_rect(cx, cx.text_heights[index]);
+            let rect = scratch_rect(cx, inputs.text_height);
             let state = TaskItemRenderState { checked: *checked, indent: *indent as usize, has_next_sibling: super::layout::task_has_next_sibling(cx.items, index, *indent) };
             let rows = scratch(rect, |f| {
-                let _ = render_task_item(f, raw, state, RenderContext::new(cx.theme, rect, false, 0, false), Some(validator), math);
+                let _ = render_task_item(f, raw, state, RenderContext::new(cx.theme, rect, false, 0, false).with_quote_indent(cx.quote_indent), Some(validator), math);
             });
             align_rows(&rows, &chars, line_end)
         }
@@ -92,8 +167,8 @@ pub(super) fn item_row_maps(cx: &MapContext<'_>, index: usize) -> Vec<RowMap> {
             if !callout.title.is_empty() {
                 inline_chars(callout.title, char_index(&line, offset_in(&line, callout.title)), &cols, cx.theme, &[], &mut chars);
             }
-            let rect = scratch_rect(cx, cx.text_heights[index]);
-            let rows = scratch(rect, |f| render_callout_header(f, raw, false, RenderContext::new(cx.theme, rect, false, 0, false)));
+            let rect = scratch_rect(cx, inputs.text_height);
+            let rows = scratch(rect, |f| render_callout_header(f, raw, false, RenderContext::new(cx.theme, rect, false, 0, false).with_quote_indent(cx.quote_indent)));
             align_rows(&rows, &chars, line_end)
         }
         ContentItem::CodeLine { range, .. } => {
@@ -102,18 +177,18 @@ pub(super) fn item_row_maps(cx: &MapContext<'_>, index: usize) -> Vec<RowMap> {
             let cols = Cols::new(raw, base);
             let expanded = expand_tabs(raw);
             let chars: Vec<(char, u32)> = expanded.chars().enumerate().map(|(position, ch)| (ch, cols.at(position))).collect();
-            if cx.heights[index] == 1 {
+            if inputs.height == 1 {
                 if let Some(map) = single_row_map(&chars, CODE_PREFIX, line_end) {
                     return vec![map];
                 }
             }
-            let rect = scratch_rect(cx, cx.heights[index]);
+            let rect = scratch_rect(cx, inputs.height);
             let rows = scratch(rect, |f| render_code_line(f, cx.theme, raw, None, rect, false));
             align_rows(&rows, &chars, line_end)
         }
         ContentItem::TableRow { cells, is_separator: false, is_header, table, .. } => {
             let Some(metadata) = cx.tables.get(*table as usize) else { return Vec::new() };
-            table_maps(cx, index, cells, *is_header, metadata)
+            table_maps(cx, index, inputs.height, cells, *is_header, metadata)
         }
         _ => Vec::new(),
     }
@@ -140,7 +215,7 @@ fn fast_prefix(line: &str, callout: Option<CalloutKind>, math: &[InlineMathRende
     if let Some((indent, _)) = unordered_list_parts(line) {
         return u16::try_from(4 + indent.chars().count()).ok();
     }
-    (!line.starts_with("> ")).then_some(2)
+    (!line.starts_with('>')).then_some(2)
 }
 
 /// The map of a single row whose characters start at `prefix` and follow each other. `None` when a character
@@ -280,27 +355,33 @@ fn text_line_chars(cx: &MapContext<'_>, line: &str, callout: Option<CalloutKind>
         out.extend(text.chars().enumerate().map(|(position, ch)| (ch, cols.at(first + position))));
     };
     let inline = |text: &str, out: &mut Vec<(char, u32)>| inline_chars(text, char_index(line, offset_in(line, text)), cols, cx.theme, math, out);
-    if callout.is_some() {
-        let body = crate::core::markdown::quote_body(line).unwrap_or(line);
-        if crate::core::markdown::callout(body).is_some() {
+    if callout.is_some() || line.starts_with('>') {
+        let Some(quote) = crate::core::markdown::quote_line(line) else {
+            inline(line, &mut out);
             return out;
-        }
-        if let Some(quoted) = crate::core::markdown::quote_body(body) {
-            inline(quoted, &mut out);
-        } else if let Some(heading) = crate::core::markdown::heading(body) {
-            plain(heading.text, &mut out);
-        } else if let Some((_, item)) = unordered_list_parts(body) {
-            inline(item, &mut out);
+        };
+        let nested = (quote.depth >= 2).then(|| crate::core::markdown::callout_from(line, quote.body_start)).flatten();
+        if let Some(nested) = nested {
+            // Drawn as the callout's title.
+            if !nested.title.is_empty() {
+                inline(nested.title, &mut out);
+            }
+        } else if callout.is_some() && quote.depth == 1 {
+            if let Some(heading) = crate::core::markdown::heading(quote.body) {
+                plain(heading.text, &mut out);
+            } else if let Some((_, item)) = unordered_list_parts(quote.body) {
+                inline(item, &mut out);
+            } else {
+                inline(quote.body, &mut out);
+            }
         } else {
-            inline(body, &mut out);
+            inline(quote.body, &mut out);
         }
     } else if let Some((_, text)) = big_heading::parse_heading(line) {
         plain(text, &mut out);
     } else if crate::core::divider::parse_divider(line).is_some() {
     } else if let Some((_, body)) = unordered_list_parts(line) {
         inline(body, &mut out);
-    } else if line.starts_with("> ") {
-        inline(line.trim_start_matches("> "), &mut out);
     } else {
         inline(line, &mut out);
     }
@@ -421,20 +502,19 @@ fn big_maps(plan: &big_heading::BigHeadingPlan, chars: &[(char, u32)], line_end:
         let mut runs = Runs::default();
         align_segment(&cells, chars, &mut next, &mut runs);
         let map = RowMap { runs: runs.runs.into(), end_col: row_end(chars, next, line_end) };
-        maps.push(map.clone());
-        maps.push(map);
+        maps.extend(std::iter::repeat_n(map, usize::from(plan.tier.rows())));
     }
     maps
 }
 
 /// A table row: every cell is aligned on its own (its text wraps inside its column), in the x range the
 /// renderer gives the column (`│`, then `width + 2` cells of padding and text).
-fn table_maps(cx: &MapContext<'_>, index: usize, cells: &[DocumentRange], is_header: bool, metadata: &TableMetadata) -> Vec<RowMap> {
+fn table_maps(cx: &MapContext<'_>, index: usize, height: u16, cells: &[DocumentRange], is_header: bool, metadata: &TableMetadata) -> Vec<RowMap> {
     let (line_end, _) = line_geometry(cx.document, cx.items[index].source_line(), cells.first().copied().unwrap_or(DocumentRange::new(0, 0)));
     let natural: Vec<usize> = metadata.column_widths.iter().map(|width| usize::from(*width)).collect();
     let widths = cap_column_widths(&natural, usize::from(cx.width).saturating_sub(3 + 3 * natural.len()));
-    let rect = scratch_rect(cx, cx.heights[index]);
-    let rows = scratch(rect, |f| render_table_row(f, cx.document, cells, (false, is_header), &metadata.column_widths, &metadata.alignments, RenderContext::new(cx.theme, rect, false, 0, false)));
+    let rect = scratch_rect(cx, height);
+    let rows = scratch(rect, |f| render_table_row(f, cx.document, cells, (false, is_header), &metadata.column_widths, &metadata.alignments, RenderContext::new(cx.theme, rect, false, 0, false).with_quote_indent(cx.quote_indent)));
     let mut per_row: Vec<Runs> = rows.iter().map(|_| Runs::default()).collect();
     let mut x = 3usize;
     for (cell_index, range) in cells.iter().enumerate() {

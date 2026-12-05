@@ -11,7 +11,7 @@
 //!   lines) and every scroll, clamp, click and scrollbar computation runs through `row_viewport` on it.
 //! - Unfinished constructs (an unclosed fence or `$$`) are "healed" (see `core::streaming_heal`): they only
 //!   extend to the next blank line and are previewed as if closed, so they never swallow later blocks.
-use super::source_map::{item_row_maps, MapContext};
+use super::source_map::{item_row_maps, item_text_col, ItemInputs, MapContext};
 use super::*;
 use crate::app::{parse_markdown_block, ParsedBlock};
 use crate::core::markdown::DisplayMathDelimiter;
@@ -129,6 +129,7 @@ struct ModelKey {
     max_height: u16,
     image_heights: (u16, u16),
     big_headings: bool,
+    quote_indent: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +141,7 @@ struct LayoutKey {
     max_height: u16,
     image_heights: (u16, u16),
     big_headings: bool,
+    quote_indent: usize,
     source_width: usize,
     wrap: bool,
     /// Rendered blocks start this many columns right of the text area so their text lines up with the
@@ -158,6 +160,8 @@ pub struct LiveEditorState {
     block_text: Vec<u64>,
     models: HashMap<ModelKey, Arc<BlockModel>>,
     layout: Option<LayoutKey>,
+    /// `content.blockquote_indent` the models were measured with (part of every model's key).
+    quote_indent: usize,
     /// Raw (source-shown) blocks, inclusive.
     raw_blocks: (usize, usize),
 }
@@ -168,7 +172,7 @@ impl LiveEditorState {
     }
 
     fn model_key(&self, block: usize, width: u16, max_height: u16, image_heights: (u16, u16), big_headings: bool) -> ModelKey {
-        ModelKey { text: self.block_text[block], width, max_height, image_heights, big_headings }
+        ModelKey { text: self.block_text[block], width, max_height, image_heights, big_headings, quote_indent: self.quote_indent }
     }
 }
 
@@ -185,27 +189,6 @@ fn hash_block(lines: &[&str], block: &LiveBlock) -> u64 {
         line.hash(&mut hasher);
     }
     hasher.finish()
-}
-
-/// The source column where the body of a line item starts (after its `# `, `- `, `> ` marker or task box):
-/// where a click on a row that shows no source characters puts the cursor.
-fn item_text_col(document: &DocumentSnapshot, item: &ContentItem) -> usize {
-    let line = document.line(item.source_line()).unwrap_or("");
-    match item {
-        ContentItem::TextLine { heading_level, callout: None, .. } => {
-            if *heading_level > 0 || line.starts_with('#') {
-                let start = line.find(' ').map_or(line.len(), |space| space + 1);
-                return line[..start].chars().count();
-            }
-            line[..crate::core::markdown::block_content_start(line)].chars().count()
-        }
-        ContentItem::TaskItem { text, .. } => {
-            let line_start = document.line_range(item.source_line()).map_or(0, |range| range.start());
-            let start = text.start().saturating_sub(line_start).min(line.len());
-            line.get(..start).map_or(0, |prefix| prefix.chars().count())
-        }
-        _ => 0,
-    }
 }
 
 fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, block_lines: usize, width: u16, max_height: u16, big_headings: bool) -> BlockModel {
@@ -233,7 +216,7 @@ fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, bloc
         }
     }
     let theme = app.state.theme.clone();
-    let metrics = ItemMetrics { theme: &theme, width, max_item_height: max_height.max(1), image_height: app.state.config.effective_image_height(), inline_image_height: app.state.config.effective_inline_image_height(), document: &document, tables: &parsed.tables, link_ranges: &parsed.link_ranges, big_headings };
+    let metrics = ItemMetrics { theme: &theme, width, max_item_height: max_height.max(1), image_height: app.state.config.effective_image_height(), inline_image_height: app.state.config.effective_inline_image_height(), document: &document, tables: &parsed.tables, link_ranges: &parsed.link_ranges, big_headings, quote_indent: app.state.config.content.effective_blockquote_indent() };
     let text_heights: Vec<u16> = parsed.items.iter().enumerate().map(|(index, item)| metrics.text_height(index, item, &inline_math[index])).collect();
     let heights: Vec<u16> = parsed
         .items
@@ -246,11 +229,11 @@ fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, bloc
         .collect();
     let mut rows = Vec::new();
     let last_line = block_lines.saturating_sub(1);
-    let map_context = MapContext { app: &*app, theme: &theme, document: &document, items: &parsed.items, tables: &parsed.tables, link_ranges: &parsed.link_ranges, inline_math: &inline_math, heights: &heights, text_heights: &text_heights, width, big_headings };
+    let map_context = MapContext { app: &*app, theme: &theme, document: &document, items: &parsed.items, tables: &parsed.tables, link_ranges: &parsed.link_ranges, width, big_headings, quote_indent: metrics.quote_indent };
     for (index, (item, height)) in parsed.items.iter().zip(&heights).enumerate() {
         let line = item.source_line().min(last_line);
         let col = item_text_col(&document, item);
-        let maps = if *height > 0 { item_row_maps(&map_context, index) } else { Vec::new() };
+        let maps = if *height > 0 { item_row_maps(&map_context, index, ItemInputs { inline_math: &inline_math[index], height: *height, text_height: text_heights[index] }) } else { Vec::new() };
         for row in 0..usize::from(*height) {
             let map = maps.get(row).cloned().unwrap_or_default();
             rows.push(LiveRowTarget { line, col: map.runs.first().map_or(col, |run| run.col as usize), map });
@@ -295,6 +278,8 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
     let max_height = u16::try_from(layout.inner_height).unwrap_or(u16::MAX).max(1);
     let image_heights = (app.state.config.effective_image_height(), app.state.config.effective_inline_image_height());
     let big_headings = app.big_headings_active();
+    let quote_indent = app.state.config.content.effective_blockquote_indent();
+    state.quote_indent = quote_indent;
     let revision = app.editor.revision();
     let line_count = app.editor.line_count();
     if state.segmented != Some((revision, line_count)) {
@@ -316,7 +301,7 @@ fn update_live_layout(app: &mut App, state: &mut LiveEditorState, layout: Editor
         (Some(low), Some(high)) => (*low as usize, *high as usize),
         _ => (0, 0),
     };
-    let key = LayoutKey { revision, line_count, raw: raw_blocks, width, max_height, image_heights, big_headings, source_width: layout.inner_width, wrap: app.editor.line_wrap_enabled(), shift };
+    let key = LayoutKey { revision, line_count, raw: raw_blocks, width, max_height, image_heights, big_headings, quote_indent, source_width: layout.inner_width, wrap: app.editor.line_wrap_enabled(), shift };
     if state.layout == Some(key) && app.editor.live_rows().is_some() {
         return false;
     }
@@ -423,6 +408,8 @@ pub fn render_live_editor(f: &mut Frame, app: &mut App, layout: EditorLayout) {
     let (shift, width) = app.editor.live.layout.map_or((0, 0), |key| (key.shift, key.width));
     let shift = shift.min(inner.width);
     let width = width.min(inner.width - shift);
+    // Row highlighting belongs to editing; the design documentation pane shown without a cursor has none.
+    let editing = app.editor.mode == crate::app::Mode::Edit;
     app.begin_image_frame();
     for piece in plan(app, view_height) {
         match piece {
@@ -433,10 +420,35 @@ pub fn render_live_editor(f: &mut Frame, app: &mut App, layout: EditorLayout) {
             Piece::Rendered { start, model, clip, y, rows } => {
                 let area = Rect { x: inner.x + shift, y: inner.y + y, width, height: rows };
                 render_block(f, app, &model, start, area, clip);
+                if editing {
+                    if let Some((top, bottom)) = app.editor.hover_row().and_then(|hover| hovered_item_rows(&model.heights, clip, (area.y, rows), hover)) {
+                        app.editor.tint_hovered_rows(f.buffer_mut(), inner, top, bottom);
+                    }
+                }
             }
         }
     }
     app.finish_image_frame();
+}
+
+/// The screen rows `top..bottom` of the rendered item under screen row `hover`, for a block drawn from screen row
+/// `place.0` for `place.1` rows with its first `clip` rows scrolled off above (`heights` = rows per item). An item
+/// is a source line, so a wrapped paragraph is tinted whole. `None` when the pointer is not on an item of the block.
+fn hovered_item_rows(heights: &[u16], clip: usize, place: (u16, u16), hover: u16) -> Option<(i32, i32)> {
+    let (area_y, rows) = place;
+    let (shown_top, shown_bottom) = (i32::from(area_y), i32::from(area_y) + i32::from(rows));
+    if !(shown_top..shown_bottom).contains(&i32::from(hover)) {
+        return None;
+    }
+    let mut item_top = shown_top - clip as i32;
+    for &height in heights {
+        let item_bottom = item_top + i32::from(height);
+        if (item_top..item_bottom).contains(&i32::from(hover)) {
+            return Some((item_top, item_bottom));
+        }
+        item_top = item_bottom;
+    }
+    None
 }
 
 /// Draw rendered block `model` (source line `start`) into `area`, its first `clip` rows scrolled off above.
@@ -541,7 +553,7 @@ fn draw_item(f: &mut Frame, app: &mut App, theme: &Theme, model: &BlockModel, in
     let document = &model.document;
     let items = &model.parsed.items;
     let key = LIVE_IMAGE_KEY_BASE.saturating_add(start.saturating_mul(1024)).saturating_add(index);
-    let context = RenderContext::new(theme, rect, false, 0, false);
+    let context = RenderContext::new(theme, rect, false, 0, false).with_quote_indent(app.state.config.content.effective_blockquote_indent());
     // Same selection numbering as the note view (`App::item_inline_image_selections_at`).
     let inline_images = |model: &BlockModel| -> Vec<(String, usize)> {
         let Some(range) = model.parsed.link_ranges.get(index) else { return Vec::new() };
@@ -662,6 +674,19 @@ mod tests {
             let (fast, slow) = maps_both_ways(&mut fixture.app, &text, 60);
             assert_eq!(fast, slow, "{text:?}");
         }
+    }
+
+    #[test]
+    fn hovering_a_rendered_row_selects_the_whole_item_it_belongs_to() {
+        // Items of 1, 3 and 2 rows drawn from screen row 10, nothing scrolled off.
+        let heights = [1, 3, 2];
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 10), Some((10, 11)));
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 12), Some((11, 14)), "any row of a wrapped item");
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 15), Some((14, 16)));
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 16), None, "below the block");
+        assert_eq!(hovered_item_rows(&heights, 0, (10, 6), 9), None, "above the block");
+        // The first two rows are scrolled off: the 3-row item shows only its last row, at the pane top.
+        assert_eq!(hovered_item_rows(&heights, 2, (10, 4), 10), Some((9, 12)));
     }
 
     #[test]

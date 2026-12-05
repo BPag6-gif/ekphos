@@ -510,4 +510,6 @@ pub struct ContentRenderScratch {
     pub height_width: usize,
     /// Whether the cached heights were measured with big headings on.
     pub height_big: bool,
+    /// The blockquote indent the cached heights were measured with.
+    pub height_quote_indent: usize,
 }
