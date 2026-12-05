@@ -9,6 +9,7 @@ pub struct BackgroundActivity {
 impl App {
     pub fn poll_background(&mut self) -> BackgroundActivity {
         let base_changed = self.poll_base_evaluation();
+        let sheet_changed = self.poll_sheet_load();
         let structured_changed = self.poll_structured_vault();
         let pending_images = self.pending_image_count();
         let syntax_status = self.syntax_service_status();
@@ -26,6 +27,7 @@ impl App {
         let (design_saved, design_pending) = self.poll_design_autosave();
         let (pane_focus_frame, pane_focus_work) = self.tick_pane_focus();
         let redraw = base_changed
+            || sheet_changed
             || structured_changed
             || images_changed
             || self.pending_image_count() < pending_images
@@ -43,8 +45,10 @@ impl App {
         let highlight_work = self.has_highlight_work();
         let base_work = self.base_evaluation_pending();
         let structured_work = self.editor.mode == Mode::Normal && self.active_document_kind() == Some(crate::vault::VaultFileKind::Base);
+        let sheet_work = self.sheet_loading();
         let has_work = structured_work
             || base_work
+            || sheet_work
             || self.image_has_background_work()
             || self.syntax_service_status() == crate::syntax_service::SyntaxServiceStatus::Loading
             || self.editor.mouse_button_held
@@ -57,7 +61,7 @@ impl App {
             || self.state.toast.is_some()
             || pane_focus_work
             || design_pending.is_some();
-        let poll_timeout = if highlight_work || base_work {
+        let poll_timeout = if highlight_work || base_work || sheet_work {
             std::time::Duration::from_millis(1)
         } else if self.editor.mouse_button_held || self.content_drag_active() {
             std::time::Duration::from_millis(33)

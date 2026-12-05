@@ -336,7 +336,9 @@ impl App {
             return;
         }
         let query = if self.search.buffer_search.case_sensitive { self.search.buffer_search.query.clone() } else { self.search.buffer_search.query.to_lowercase() };
-        let matches = if self.editor.mode == Mode::Edit {
+        let matches = if self.editor.mode == Mode::Normal && self.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) {
+            self.sheet_search(&query, self.search.buffer_search.case_sensitive)
+        } else if self.editor.mode == Mode::Edit {
             let snapshot = self.editor.snapshot();
             find_buffer_matches(snapshot.iter_lines(), &query, self.search.buffer_search.case_sensitive)
         } else if let Some(body) = self.current_body() {
@@ -348,6 +350,10 @@ impl App {
     }
 
     pub fn scroll_to_current_match(&mut self) {
+        if self.editor.mode == Mode::Normal && self.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) {
+            self.sheet_show_match();
+            return;
+        }
         if let Some(m) = self.search.buffer_search.current_match() {
             let target_row = m.row;
             if self.editor.mode == Mode::Edit {
@@ -452,6 +458,13 @@ impl App {
         if self.annotation_list_shown() {
             if let Some(index) = self.document.annotations.list_state.selected() {
                 self.jump_to_annotation(index);
+            }
+            return;
+        }
+        if self.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) {
+            if let Some(selected) = self.document.outline_state.selected() {
+                self.sheet_select(selected);
+                self.state.focus = Focus::Content;
             }
             return;
         }

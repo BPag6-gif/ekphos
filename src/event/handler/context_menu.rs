@@ -59,6 +59,14 @@ fn prepare_target(app: &mut App, target: &ContextTarget) {
             }
         }
         ContextTarget::ContentSelected(inner) | ContextTarget::Annotatable { inner, .. } => prepare_target(app, inner),
+        ContextTarget::SheetCells { row, column } => {
+            app.state.focus = Focus::Content;
+            // A right-click inside the selected cells keeps them; elsewhere it selects the cell under the pointer.
+            if !app.structured.sheet.cursor().range().contains(*row, *column) || app.structured.sheet.cursor().range().is_single() {
+                app.sheet_clear_selection();
+                app.sheet_jump(*row, *column, false);
+            }
+        }
         ContextTarget::Editor { .. } | ContextTarget::HighlightColors { .. } => {}
     }
 }
@@ -349,6 +357,9 @@ pub(super) fn run_context_action(app: &mut App, target: ContextTarget, action: C
                     app.copy_text_to_clipboard(&text, "the line");
                 }
             }
+        }
+        A::CopyCells => {
+            app.sheet_copy();
         }
         A::GoToHeading => {
             if let ContextTarget::OutlineItem { index, .. } = target {

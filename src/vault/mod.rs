@@ -36,6 +36,20 @@ pub enum VaultFileKind {
     /// A Word document (`Name.docx`): read-only. Its body is the document converted to Markdown in memory
     /// (`crate::core::docx`); nothing is ever written back.
     Word,
+    /// A spreadsheet (`.xlsx`, `.xlsm`, `.xls`, `.ods`, `.csv`, `.tsv`): read-only, shown as a cell grid
+    /// (`crate::sheet`). It has no Markdown body: the body is empty and the cells load in the background.
+    Sheet,
+}
+
+/// The spreadsheet extensions Ekphos opens (lower case).
+pub const SHEET_EXTENSIONS: [&str; 6] = ["xlsx", "xlsm", "xls", "ods", "csv", "tsv"];
+
+/// Whether `path` is an office or editor lock file (`~$Book.xlsx`, `.~lock.Book.ods#`), which is not a document.
+fn is_lock_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy();
+        name.starts_with("~$") || name.starts_with(".~lock.")
+    })
 }
 
 impl VaultFileKind {
@@ -48,7 +62,8 @@ impl VaultFileKind {
             Some("base") => Some(Self::Base),
             Some("canvas") => Some(Self::Canvas),
             // Word's `~$name.docx` lock files are not documents.
-            Some(extension) if extension.eq_ignore_ascii_case("docx") && !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("~$")) => Some(Self::Word),
+            Some(extension) if extension.eq_ignore_ascii_case("docx") && !is_lock_file(path) => Some(Self::Word),
+            Some(extension) if SHEET_EXTENSIONS.iter().any(|sheet| extension.eq_ignore_ascii_case(sheet)) && !is_lock_file(path) => Some(Self::Sheet),
             _ => None,
         }
     }
@@ -60,6 +75,8 @@ impl VaultFileKind {
             Self::Canvas => "canvas",
             Self::Design => "design.md",
             Self::Word => "docx",
+            // The family's usual one; the actual extension of a file is its path's.
+            Self::Sheet => "xlsx",
         }
     }
 
@@ -70,6 +87,7 @@ impl VaultFileKind {
             Self::Canvas => "Canvas",
             Self::Design => "Design",
             Self::Word => "Word document",
+            Self::Sheet => "Spreadsheet",
         }
     }
 
@@ -87,9 +105,18 @@ impl VaultFileKind {
         matches!(self, Self::Markdown | Self::Design)
     }
 
-    /// Whether Ekphos never writes this kind (edit, save, highlight and task toggling are all refused).
+    /// Whether Ekphos never writes this kind (edit, save, highlight and task toggling are all refused): Word
+    /// documents and spreadsheets.
     pub const fn is_read_only(self) -> bool {
-        matches!(self, Self::Word)
+        matches!(self, Self::Word | Self::Sheet)
+    }
+
+    /// What is shown when something would change a read-only document of this kind.
+    pub const fn read_only_message(self) -> &'static str {
+        match self {
+            Self::Sheet => "Spreadsheets are read-only",
+            _ => "Word documents are read-only",
+        }
     }
 
     /// Whether the note view renders this kind's body as Markdown: the Markdown kinds, and Word documents
@@ -220,6 +247,10 @@ impl Vault {
             let body = crate::core::docx::body_or_error(&path, self.media_dir.as_deref());
             self.validate(id)?;
             return Ok(Arc::<str>::from(body));
+        }
+        if VaultFileKind::from_path(&path) == Some(VaultFileKind::Sheet) {
+            // A spreadsheet has no text body: its cells are read by `crate::sheet`, off the UI thread.
+            return Ok(Arc::<str>::from(""));
         }
         let bytes = fs::read(&path).map_err(|source| VaultError::Io { path: path.clone(), source })?;
         self.validate(id)?;
@@ -521,7 +552,7 @@ static SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Atomically replace a note with a flushed sibling temporary file.
 pub fn save_note(path: &Path, content: &str) -> io::Result<()> {
     if VaultFileKind::from_path(path).is_some_and(VaultFileKind::is_read_only) {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Word documents are read-only"));
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, VaultFileKind::from_path(path).map_or("read-only", VaultFileKind::read_only_message)));
     }
     let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "note has no parent directory"))?;
     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("note.md");

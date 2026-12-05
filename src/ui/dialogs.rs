@@ -97,7 +97,7 @@ const HELP_SECTIONS: &[HelpSection] = &[
         title: "Content view",
         entries: &[
             HelpEntry { commands: &[AppCommand::ContentAction], description: "Toggle task / open target" },
-            HelpEntry { commands: &[AppCommand::NextTarget, AppCommand::PreviousTarget], description: "Next / previous target" },
+            HelpEntry { commands: &[AppCommand::NextTarget, AppCommand::PreviousTarget], description: "Next / previous target (sheet in a spreadsheet)" },
             HelpEntry { commands: &[AppCommand::ToggleFloatingCursor], description: "Toggle floating cursor" },
             HelpEntry { commands: &[AppCommand::HalfPageDown, AppCommand::HalfPageUp], description: "Half-page down / up" },
             HelpEntry { commands: &[AppCommand::ToggleFrontmatter], description: "Toggle frontmatter" },
@@ -656,6 +656,11 @@ pub fn render_help_dialog(f: &mut Frame, app: &App) -> usize {
         }
         left_content.push(Line::from(""));
     }
+    left_content.push(Line::from(Span::styled(" Spreadsheets (read-only)", header_style)));
+    for (keys, description) in [("h j k l / arrows", "Move the cell cursor"), ("Shift+arrows, v", "Select a range of cells"), ("y / Ctrl+C", "Copy the cells as TSV (a drag copies too)"), ("0 $ / Home End", "First / last cell of the row"), ("PgUp / PgDn", "One page up / down"), ("Ctrl+PgUp / PgDn", "Previous / next sheet"), ("/", "Find a cell")] {
+        left_content.push(Line::from(vec![Span::styled(format!(" {keys:<21} "), key_style), Span::styled(description, desc_style)]));
+    }
+    left_content.push(Line::from(""));
     left_content.extend([
         Line::from(Span::styled(" Help dialog", header_style)),
         Line::from(vec![Span::styled(format!(" {:<21} ", "j/k or ↑/↓"), key_style), Span::styled("Scroll one line", desc_style)]),

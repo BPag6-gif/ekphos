@@ -83,6 +83,7 @@ fn handle_structured_document_key(app: &mut App, key: crossterm::event::KeyEvent
                 _ => return false,
             }
         }
+        Some(crate::vault::VaultFileKind::Sheet) => return handle_sheet_key(app, key),
         Some(crate::vault::VaultFileKind::Canvas) => {
             let shifted = key.modifiers.contains(KeyModifiers::SHIFT);
             let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -282,9 +283,49 @@ fn handle_structured_document_key(app: &mut App, key: crossterm::event::KeyEvent
     true
 }
 
+/// Keys of an open spreadsheet that the shared keymap does not own: moving left and right (`h`/`l` and the
+/// arrows, which are pane focus elsewhere), Shift+arrows, paging, row ends, `v` (select a range), `y` and Ctrl+C
+/// (copy it), `/` (find) and Ctrl+PageUp/PageDown (sheets). Up/down, `gg`/`G`, Ctrl+D/U and `[`/`]` run through
+/// the keymap, so they stay configurable like every other key. Returns whether the key was used.
+fn handle_sheet_key(app: &mut App, key: crossterm::event::KeyEvent) -> bool {
+    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+    let command = key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Char(character) if character.eq_ignore_ascii_case(&'c') && command && !alt => {
+            app.sheet_copy();
+        }
+        KeyCode::PageDown if command => app.sheet_switch(1),
+        KeyCode::PageUp if command => app.sheet_switch(-1),
+        _ if command || alt => return false,
+        KeyCode::Left if shift => app.sheet_move(0, -1, true),
+        KeyCode::Right if shift => app.sheet_move(0, 1, true),
+        KeyCode::Up if shift => app.sheet_move(-1, 0, true),
+        KeyCode::Down if shift => app.sheet_move(1, 0, true),
+        KeyCode::Left | KeyCode::Char('h') => app.sheet_move(0, -1, false),
+        KeyCode::Right | KeyCode::Char('l') => app.sheet_move(0, 1, false),
+        KeyCode::PageDown => app.sheet_page(1.0, shift),
+        KeyCode::PageUp => app.sheet_page(-1.0, shift),
+        KeyCode::Home | KeyCode::Char('0') => app.sheet_row_edge(false, shift),
+        KeyCode::End | KeyCode::Char('$') => app.sheet_row_edge(true, shift),
+        KeyCode::Char('v') => app.sheet_toggle_visual(),
+        KeyCode::Char('y') => {
+            app.sheet_copy();
+        }
+        KeyCode::Char('/') => app.start_buffer_search(),
+        KeyCode::Esc => return app.sheet_clear_selection(),
+        _ => return false,
+    }
+    true
+}
+
 pub(super) fn app_command_available(app: &App, command: AppCommand) -> bool {
     // With the keyboard on the toolbar the list's selection is hidden, so commands that act on it are off.
     if app.toolbar_has_keyboard_focus() && matches!(command, AppCommand::GoFirst | AppCommand::GoLast | AppCommand::DeleteItem | AppCommand::RenameItem | AppCommand::CutItem | AppCommand::PasteItem | AppCommand::CancelCut | AppCommand::SidebarSearch | AppCommand::CycleSort) {
+        return false;
+    }
+    let in_sheet = app.state.focus == Focus::Content && app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet);
+    if in_sheet && matches!(command, AppCommand::ToggleFloatingCursor | AppCommand::ToggleFrontmatter | AppCommand::ToggleFold | AppCommand::FoldAll | AppCommand::UnfoldAll | AppCommand::ContentAction | AppCommand::HighlightSelection | AppCommand::CommentSelection | AppCommand::ToggleAnnotations) {
         return false;
     }
     match command {
@@ -379,6 +420,7 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         AppCommand::MoveDown => match app.state.focus {
             Focus::Sidebar => app.next_sidebar_item(),
             Focus::Outline => app.next_outline(),
+            Focus::Content if app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) => app.sheet_move(1, 0, false),
             Focus::Content => {
                 if app.active_document_kind() == Some(crate::vault::VaultFileKind::Base) {
                     app.base_move_selection(1);
@@ -395,6 +437,7 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         AppCommand::MoveUp => match app.state.focus {
             Focus::Sidebar => app.sidebar_move_up(),
             Focus::Outline => app.previous_outline(),
+            Focus::Content if app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) => app.sheet_move(-1, 0, false),
             Focus::Content => {
                 if app.active_document_kind() == Some(crate::vault::VaultFileKind::Base) {
                     app.base_move_selection(-1);
@@ -409,6 +452,7 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
             }
         },
         AppCommand::Activate => match app.state.focus {
+            Focus::Content if app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) => {}
             Focus::Content => {
                 if app.active_document_kind() == Some(crate::vault::VaultFileKind::Base) {
                     app.open_selected_base_row();
@@ -433,7 +477,8 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
             app.navigate_forward();
         }
         AppCommand::OpenSelected => {
-            if app.state.focus == Focus::Content {
+            if app.state.focus == Focus::Content && app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) {
+            } else if app.state.focus == Focus::Content {
                 if app.active_document_kind() == Some(crate::vault::VaultFileKind::Base) {
                     app.open_selected_base_row();
                 } else if app.active_document_kind() == Some(crate::vault::VaultFileKind::Canvas) {
@@ -515,14 +560,18 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
             }
         }
         AppCommand::NextTarget => {
-            if app.active_document_kind() == Some(crate::vault::VaultFileKind::Canvas) {
+            if app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) {
+                app.sheet_switch(1);
+            } else if app.active_document_kind() == Some(crate::vault::VaultFileKind::Canvas) {
                 app.canvas_cycle_edge(1);
             } else {
                 app.next_link();
             }
         }
         AppCommand::PreviousTarget => {
-            if app.active_document_kind() == Some(crate::vault::VaultFileKind::Canvas) {
+            if app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) {
+                app.sheet_switch(-1);
+            } else if app.active_document_kind() == Some(crate::vault::VaultFileKind::Canvas) {
                 app.canvas_cycle_edge(-1);
             } else {
                 app.previous_link();
@@ -530,6 +579,8 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         }
         AppCommand::ToggleFloatingCursor => app.toggle_floating_cursor(),
         AppCommand::ToggleSidebar => app.toggle_sidebar_collapsed(),
+        AppCommand::HalfPageDown if app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) => app.sheet_page(0.5, false),
+        AppCommand::HalfPageUp if app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) => app.sheet_page(-0.5, false),
         AppCommand::HalfPageDown => {
             app.half_page_down_content();
             app.sync_outline_to_content();
@@ -558,6 +609,7 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         AppCommand::GoFirst => match app.state.focus {
             Focus::Sidebar => app.goto_first_sidebar_item(),
             Focus::Outline => app.goto_first_outline(),
+            Focus::Content if app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) => app.sheet_first_row(),
             Focus::Content => {
                 if app.active_document_kind() == Some(crate::vault::VaultFileKind::Base) {
                     app.structured.base.selected_row = 0;
@@ -572,6 +624,7 @@ pub(super) fn execute_app_command(app: &mut App, command: AppCommand) -> bool {
         AppCommand::GoLast => match app.state.focus {
             Focus::Sidebar => app.goto_last_sidebar_item(),
             Focus::Outline => app.goto_last_outline(),
+            Focus::Content if app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) => app.sheet_last_row(),
             Focus::Content => {
                 if app.active_document_kind() == Some(crate::vault::VaultFileKind::Base) {
                     let count = app.structured.base.result.as_ref().map(|result| result.groups.iter().map(|group| group.rows.len()).sum::<usize>()).unwrap_or(0);

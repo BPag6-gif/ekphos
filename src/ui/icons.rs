@@ -18,6 +18,8 @@ pub const CANVAS: &str = "\u{f0001}";
 pub const BASE: &str = "\u{f04eb}";
 /// Material file-word: a Word document (`Name.docx`, opened read-only as converted Markdown).
 pub const WORD: &str = "\u{f022c}";
+/// Material file-excel: a spreadsheet (`.xlsx`, `.xls`, `.ods`, `.csv`, ...), opened read-only as a cell grid.
+pub const SHEET: &str = "\u{f021b}";
 /// Material vector-polyline: a design file (`Name.design.md`, developer mode's ASCII diagram editor).
 pub const DESIGN: &str = "\u{f0561}";
 /// Material Design folder-plus / file-plus: the toolbar's create buttons.
@@ -44,7 +46,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_one_cell_wide() {
-        for icon in [CHEVRON_CLOSED, CHEVRON_OPEN, FOLDER, FOLDER_OPEN, NOTE, CANVAS, BASE, WORD, DESIGN, NEW_FOLDER, NEW_FILE, NEW_DESIGN, SIDEBAR_COLLAPSE, SIDEBAR_EXPAND, CARET_DOWN, CHECK, SETTINGS, THEMES, SEARCH] {
+        for icon in [CHEVRON_CLOSED, CHEVRON_OPEN, FOLDER, FOLDER_OPEN, NOTE, CANVAS, BASE, WORD, SHEET, DESIGN, NEW_FOLDER, NEW_FILE, NEW_DESIGN, SIDEBAR_COLLAPSE, SIDEBAR_EXPAND, CARET_DOWN, CHECK, SETTINGS, THEMES, SEARCH] {
             assert_eq!(icon.width(), 1, "{icon:?}");
         }
     }

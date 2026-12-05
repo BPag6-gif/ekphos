@@ -131,7 +131,7 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
             app.structured.canvas.hovered_resize = None;
             app.structured.canvas.shortcut_toggle_hovered = false;
         }
-        if (in_content_area || app.canvas_interaction_active() || app.canvas_overlay_active()) && handle_structured_document_mouse(app, mouse) {
+        if (in_content_area || app.canvas_interaction_active() || app.canvas_overlay_active() || app.structured.sheet.drag_from.is_some()) && handle_structured_document_mouse(app, mouse) {
             return;
         }
         match mouse.kind {
@@ -213,8 +213,43 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
     }
 }
 
+/// Mouse on an open spreadsheet: press selects a cell (or switches to the sheet tab), a drag selects the
+/// rectangle and its release copies it, the wheel scrolls (Shift+wheel and horizontal wheels sideways).
+fn handle_sheet_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> bool {
+    let pointer = ratatui::layout::Position::new(mouse.column, mouse.row);
+    match mouse.kind {
+        MouseEventKind::Down(MouseButton::Left) => {
+            app.state.focus = Focus::Content;
+            if let Some((index, _)) = app.structured.sheet.view.tab_rects.iter().find(|(_, rect)| rect.contains(pointer)).copied() {
+                app.sheet_select(index);
+            } else {
+                app.sheet_press(mouse.column, mouse.row);
+            }
+            true
+        }
+        MouseEventKind::Drag(MouseButton::Left) if app.structured.sheet.drag_from.is_some() => {
+            app.sheet_drag(mouse.column, mouse.row);
+            true
+        }
+        MouseEventKind::Up(MouseButton::Left) if app.structured.sheet.drag_from.is_some() => {
+            app.sheet_release();
+            true
+        }
+        MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+            app.sheet_wheel(matches!(mouse.kind, MouseEventKind::ScrollDown), mouse.modifiers.contains(KeyModifiers::SHIFT));
+            true
+        }
+        MouseEventKind::ScrollRight | MouseEventKind::ScrollLeft => {
+            app.sheet_wheel(matches!(mouse.kind, MouseEventKind::ScrollRight), true);
+            true
+        }
+        _ => false,
+    }
+}
+
 fn handle_structured_document_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> bool {
     match app.active_document_kind() {
+        Some(crate::vault::VaultFileKind::Sheet) => handle_sheet_mouse(app, mouse),
         Some(crate::vault::VaultFileKind::Base) => match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let pointer = ratatui::layout::Position::new(mouse.column, mouse.row);

@@ -30,6 +30,8 @@ pub enum ContextTarget {
     ContentProse { item: usize },
     /// A line (prose or task) of a read-only document: nothing that edits is offered.
     ContentLine { item: usize },
+    /// A cell of the open spreadsheet, at `(row, column)`: the menu copies the selected cells.
+    SheetCells { row: usize, column: usize },
     /// Any of the content targets above, over text that is selected: the same menu with Copy first.
     ContentSelected(Box<ContextTarget>),
     /// The text editor. `link` is the external URL under the pointer, if any.
@@ -77,6 +79,8 @@ pub enum ContextAction {
     ToggleFold,
     EditHere,
     CopyLine,
+    /// Copy the selected cells of a spreadsheet as tab-separated text.
+    CopyCells,
     EditorCut,
     EditorCopy,
     /// Copy the selected text of the rendered note (its Markdown source).
@@ -150,8 +154,8 @@ pub fn context_items(target: &ContextTarget) -> Vec<ContextItem> {
                 items.push(item(A::OpenInEditor, "Open in editor"));
             }
             items.extend([item(A::Rename, "Rename"), item(A::Duplicate, "Duplicate")]);
-            // A Word document cannot be moved (Move rewrites wiki links, which are Markdown-only).
-            if *kind != crate::vault::VaultFileKind::Word {
+            // A Word document or spreadsheet cannot be moved (Move rewrites wiki links, which are Markdown-only).
+            if !kind.is_read_only() {
                 items.push(item(A::Cut, "Move (cut)"));
             }
             items.extend([item(A::CopyPath, "Copy path"), item(A::Reveal, REVEAL_LABEL), item(A::Properties, "Properties"), item(A::Delete, "Delete")]);
@@ -195,6 +199,7 @@ pub fn context_items(target: &ContextTarget) -> Vec<ContextItem> {
         ContextTarget::ContentFold { folded, .. } => vec![item(A::ToggleFold, if *folded { "Unfold" } else { "Fold" })],
         ContextTarget::ContentProse { .. } => vec![item(A::EditHere, "Edit note here"), item(A::CopyLine, "Copy line")],
         ContextTarget::ContentLine { .. } => vec![item(A::CopyLine, "Copy line")],
+        ContextTarget::SheetCells { .. } => vec![item(A::CopyCells, "Copy")],
         ContextTarget::ContentSelected(inner) => {
             let mut items = vec![item(A::CopySelection, "Copy")];
             items.extend(context_items(inner));
@@ -452,6 +457,7 @@ impl App {
             Target::SidebarItem(index) => self.sidebar_context_target(*index),
             Target::SidebarBlank if self.editor.mode == Mode::Normal => Some(ContextTarget::SidebarBlank { can_paste: self.can_paste_into(&self.state.config.notes_path()), can_design: self.state.config.general.developer_mode }),
             Target::OutlineItem(index) => self.outline_context_target(*index),
+            Target::SheetCell => self.structured.sheet.cell_at(column, row, false).map(|(row, column)| ContextTarget::SheetCells { row, column }),
             Target::ContentItem(_) | Target::InlineImage { .. } | Target::CommentMarker { editor: false } => {
                 let target = match crate::ui::regions::content_hit_at(self, column, row) {
                     Some(hit) => self.content_context_target(hit),

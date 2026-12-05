@@ -328,6 +328,8 @@ mod links;
 mod memory;
 pub use memory::*;
 mod search_state;
+mod sheet_state;
+pub use sheet_state::*;
 mod services;
 mod structured;
 pub use structured::READ_ONLY_MESSAGE;

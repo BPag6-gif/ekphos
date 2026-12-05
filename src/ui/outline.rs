@@ -18,6 +18,8 @@ pub struct OutlineView<'a> {
     pub editor: &'a EditorSession,
     pub focus: Focus,
     pub minimized: bool,
+    /// The names of a spreadsheet's sheets, listed in place of headings (one per outline entry).
+    pub sheet_names: Option<&'a [String]>,
 }
 
 pub struct OutlineRender {
@@ -38,7 +40,11 @@ pub fn render_outline(f: &mut Frame, view: OutlineView<'_>, area: Rect) -> Outli
         .document
         .outline
         .iter()
-        .map(|item| {
+        .enumerate()
+        .map(|(index, item)| {
+            if let Some(names) = view.sheet_names {
+                return ListItem::new(Line::from(Span::styled(names.get(index).cloned().unwrap_or_default(), Style::default().fg(outline_theme.heading1))));
+            }
             let indent = "  ".repeat(item.level.saturating_sub(1) as usize);
             let style = match item.level {
                 1 => Style::default().fg(outline_theme.heading1).add_modifier(Modifier::BOLD),
@@ -53,7 +59,7 @@ pub fn render_outline(f: &mut Frame, view: OutlineView<'_>, area: Rect) -> Outli
         })
         .collect();
     let focused = view.focus == Focus::Outline && view.editor.mode == Mode::Normal;
-    let frame = PanelFrame { style: view.config.style, theme, title: " Outline ".to_string(), focused, accent: theme.primary, surface: panel_surface(view.config, theme, SurfaceKind::Side) };
+    let frame = PanelFrame { style: view.config.style, theme, title: if view.sheet_names.is_some() { " Sheets " } else { " Outline " }.to_string(), focused, accent: theme.primary, surface: panel_surface(view.config, theme, SurfaceKind::Side) };
     let inner = render_panel(f, &frame, area);
     let mut outline = List::new(items);
     if view.editor.mode != Mode::Edit {

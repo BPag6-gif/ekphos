@@ -63,6 +63,10 @@ pub enum Target {
     BaseColumnLeft,
     BaseColumnRight,
     BaseRow(usize),
+    /// The cells of the open spreadsheet.
+    SheetCell,
+    /// A sheet tab of the open spreadsheet (index into its sheets).
+    SheetTab(usize),
     CanvasNode(usize),
     CanvasHandle(CanvasSide),
     CanvasResize(CanvasResizeHandle),
@@ -106,6 +110,7 @@ impl Target {
             | Self::BaseColumnLeft
             | Self::BaseColumnRight
             | Self::BaseRow(_)
+            | Self::SheetTab(_)
             | Self::CanvasNode(_)
             | Self::CanvasHandle(_)
             | Self::CanvasResize(_)
@@ -117,7 +122,7 @@ impl Target {
             | Self::PropertiesClose => PointerShape::Pointer,
             Self::DesignCanvas => PointerShape::Crosshair,
             Self::Editor | Self::ContentItem(_) => PointerShape::Text,
-            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::ToolbarDropdown | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::AnnotationPopover | Self::Backdrop => PointerShape::Default,
+            Self::SidebarBlank | Self::OutlineBlank | Self::ContentBlank | Self::SheetCell | Self::ToolbarDropdown | Self::SettingsMenu | Self::SearchPicker | Self::ContextMenu | Self::AnnotationPopover | Self::Backdrop => PointerShape::Default,
         }
     }
 }
@@ -403,6 +408,13 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
             }
             if let Some(rect) = base.column_right_rect {
                 regions.register(rect, Target::BaseColumnRight);
+            }
+        }
+        Some(VaultFileKind::Sheet) => {
+            let sheet = &app.structured.sheet;
+            regions.register(sheet.view.body, Target::SheetCell);
+            for (index, rect) in &sheet.view.tab_rects {
+                regions.register(*rect, Target::SheetTab(*index));
             }
         }
         Some(VaultFileKind::Canvas) => {

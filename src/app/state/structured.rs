@@ -98,7 +98,8 @@ fn base_worker_loop(receiver: std::sync::mpsc::Receiver<BaseWorkerCommand>, send
     }
 }
 
-/// The status message shown when something would change a read-only document (a Word document).
+/// The status message shown when something would change a read-only Word document (spreadsheets say
+/// [`crate::vault::VaultFileKind::read_only_message`]).
 pub const READ_ONLY_MESSAGE: &str = "Word documents are read-only";
 
 impl App {
@@ -106,19 +107,19 @@ impl App {
         self.current_note().map(|note| note.kind)
     }
 
-    /// Whether the open document is never written (a Word document). The one check behind every refusal: entering
+    /// Whether the open document is never written (a Word document or a spreadsheet). The one check behind every refusal: entering
     /// the editors, saving, highlights and comments, task toggling and the menu items that would edit.
     pub fn is_read_only(&self) -> bool {
         self.active_document_kind().is_some_and(crate::vault::VaultFileKind::is_read_only)
     }
 
-    /// Refuse an edit of a read-only document: shows [`READ_ONLY_MESSAGE`] and returns true.
+    /// Refuse an edit of a read-only document: shows its kind's message ([`READ_ONLY_MESSAGE`] for Word) and returns true.
     pub fn refuse_if_read_only(&mut self) -> bool {
-        let read_only = self.is_read_only();
-        if read_only {
-            self.state.status_message = Some(READ_ONLY_MESSAGE.to_string());
+        let message = self.active_document_kind().filter(|kind| kind.is_read_only()).map(|kind| kind.read_only_message());
+        if let Some(message) = message {
+            self.state.status_message = Some(message.to_string());
         }
-        read_only
+        message.is_some()
     }
 
     /// Parse the active Base or Canvas document and replace the corresponding
@@ -144,6 +145,13 @@ impl App {
         let source = self.current_body().unwrap_or_default().to_string();
         match kind {
             crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design | crate::vault::VaultFileKind::Word => {}
+            crate::vault::VaultFileKind::Sheet => {
+                self.structured.base_worker.cancel();
+                self.structured.base = BaseViewState::default();
+                self.structured.canvas = CanvasViewState::default();
+                self.refresh_sheet();
+                self.sync_sheet_outline();
+            }
             crate::vault::VaultFileKind::Base => self.refresh_base(&source),
             crate::vault::VaultFileKind::Canvas => self.refresh_canvas(&source, reset_canvas_selection),
         }

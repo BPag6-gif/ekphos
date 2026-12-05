@@ -1,5 +1,6 @@
 mod annotations;
 mod base_view;
+pub(crate) mod sheet_view;
 #[cfg(test)]
 mod big_heading_tests;
 mod canvas_view;
@@ -102,6 +103,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
         Mode::Normal => match app.active_document_kind() {
             Some(crate::vault::VaultFileKind::Base) => base_view::render_base_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Canvas) => canvas_view::render_canvas_view(f, app, chunks[1]),
+            Some(crate::vault::VaultFileKind::Sheet) => sheet_view::render_sheet_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design | crate::vault::VaultFileKind::Word) | None => render_content(f, app, chunks[1]),
         },
         Mode::Edit => {
@@ -125,7 +127,8 @@ fn render_frame(f: &mut Frame, app: &mut App) {
     if !design_view && app.annotation_list_shown() {
         app.state.outline_area = annotations::render_annotation_list(f, app, chunks[2]);
     } else if !design_view {
-        let outline = render_outline(f, OutlineView { theme: &app.state.theme, config: &app.state.config, document: &app.document, snapshot: app.document(), editor: &app.editor, focus: app.state.focus, minimized: app.is_outline_minimized() }, chunks[2]);
+        let sheet_names: Option<Vec<String>> = (app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet) && app.editor.mode == Mode::Normal).then(|| app.structured.sheet.workbook.as_ref().map(|workbook| workbook.sheets.iter().map(|sheet| sheet.name.clone()).collect()).unwrap_or_default());
+        let outline = render_outline(f, OutlineView { sheet_names: sheet_names.as_deref(),  theme: &app.state.theme, config: &app.state.config, document: &app.document, snapshot: app.document(), editor: &app.editor, focus: app.state.focus, minimized: app.is_outline_minimized() }, chunks[2]);
         app.state.outline_area = outline.area;
         app.document.outline_scroll_anchor = outline.state.selected();
         app.document.outline_state = outline.state;

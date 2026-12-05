@@ -21,6 +21,7 @@ pub mod pointer;
 pub mod panel;
 pub mod release;
 pub mod search;
+pub mod sheet;
 pub mod syntax_service;
 pub mod tasks;
 pub mod text;
