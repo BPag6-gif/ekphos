@@ -32,6 +32,7 @@ mod task_view;
 mod theme_picker;
 mod toast;
 pub mod toolbar;
+mod tree_rows;
 mod wiki_autocomplete;
 
 use ratatui::{
@@ -279,12 +280,16 @@ mod tests {
             Self::with_content("---\ntags: [golden]\n---\n# Golden fixture\n\nA [[fixture]] link.\n\n- [ ] stable task\n")
         }
         pub(super) fn with_content(content: &str) -> Self {
+            // The goldens predate the eilmeldung tree style and stay on the classic look; the new look has its own tests.
+            Self::with_content_styled(content, crate::config::TreeStyle::Classic)
+        }
+        pub(super) fn with_content_styled(content: &str, tree_style: crate::config::TreeStyle) -> Self {
             let id = NEXT_GOLDEN_ROOT.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!("ekphos-golden-{}-{id}", std::process::id()));
             let vault = root.join("vault");
             fs::create_dir_all(&vault).unwrap();
             fs::write(vault.join("fixture.md"), content).unwrap();
-            let config = Config { general: crate::config::GeneralConfig { welcome_shown: false, check_updates: false, text_diagrams: false, ..Default::default() }, ..Default::default() };
+            let config = Config { general: crate::config::GeneralConfig { welcome_shown: false, check_updates: false, text_diagrams: false, ..Default::default() }, ui: crate::config::UiConfig { tree_style, ..Default::default() }, ..Default::default() };
             let dependencies = AppDependencies::headless(root.join("config"), root.join("cache"));
             let mut app = App::new_injected(config, vault, None, dependencies);
             app.state.show_welcome = false;
@@ -331,6 +336,12 @@ mod tests {
     fn golden_main_view_100x30() {
         let mut fixture = GoldenApp::new();
         assert_eq!(fixture.hash(100, 30), 2_562_824_327_602_342_108);
+    }
+
+    #[test]
+    fn golden_main_view_eilmeldung_100x30() {
+        let mut fixture = GoldenApp::with_content_styled("---\ntags: [golden]\n---\n# Golden fixture\n\nA [[fixture]] link.\n\n- [ ] stable task\n", crate::config::TreeStyle::Eilmeldung);
+        assert_eq!(fixture.hash(100, 30), 16_598_930_214_346_068_703);
     }
 
     #[test]

@@ -9,7 +9,8 @@ use ratatui::{
 
 use super::panel::{panel_surface, render_accent_bar, render_panel, PanelFrame, SurfaceKind};
 use crate::app::{CutItem, FileTreeToolbarState, Focus, Mode, SearchState, SidebarItemKind, ToolbarAction, VaultState};
-use crate::config::{Config, Theme};
+use crate::config::{Config, Theme, TreeStyle};
+use super::tree_rows::{self, Row, RowKind, RowState, TreePalette};
 
 pub struct SidebarView<'a> {
     pub theme: &'a Theme,
@@ -75,6 +76,30 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
         }
     }
     let is_searching = view.search.search_active && !view.search.search_query.is_empty();
+    let focused = view.focus == Focus::Sidebar && view.mode == Mode::Normal;
+    let title = if is_searching {
+        let match_count = view.search.search_matched_notes.len();
+        let total_count = view.vault.notes.len();
+        format!(" Found {}/{} ", match_count, total_count)
+    } else {
+        // The toolbar row ("File Tree") is the sidebar's title now; the panel only titles itself for search results.
+        String::new()
+    };
+    let frame = PanelFrame { style, theme, title, focused, accent: theme.primary, surface: panel_surface(view.config, theme, SurfaceKind::Side) };
+    let panel_inner = render_panel(f, &frame, list_area);
+    // The toolbar is the top row of the panel's inner area, a divider sits under it, and the list gets the rest.
+    let [toolbar_area, divider_area, inner] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(panel_inner);
+    let toolbar_rects = super::toolbar::render_toolbar(f, theme, view.toolbar, view.toolbar_focus, view.toolbar_buttons, toolbar_area);
+    let divider_color = if focused { theme.primary } else { theme.border };
+    f.render_widget(Paragraph::new(Line::from(Span::styled("─".repeat(divider_area.width as usize), Style::default().fg(divider_color)))), divider_area);
+    let len = view.vault.sidebar_items.len();
+    let height = inner.height as usize;
+    let selected = Some(view.vault.selected_sidebar_index);
+    let highlighted = if view.toolbar_focus.is_some() { None } else { selected };
+    let top = super::scroll::resolve_list_offset(view.vault.sidebar_scroll, view.vault.sidebar_scroll_anchor, selected, len, height);
+    let tree_style = view.config.ui.tree_style;
+    let hovered = view.vault.sidebar_hover_row.filter(|row| (inner.y..inner.bottom()).contains(row)).map(|row| top + usize::from(row - inner.y)).filter(|index| *index < len);
+    let palette = tree_palette(&view);
     let items: Vec<ListItem> = view
         .vault
         .sidebar_items
@@ -88,6 +113,10 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
                 (Some(CutItem::Folder { source_path, .. }), SidebarItemKind::Folder(folder)) => &folder.path == source_path,
                 _ => false,
             };
+            if tree_style == TreeStyle::Eilmeldung {
+                let state = if is_selected { RowState::Selected { focused } } else if hovered == Some(idx) { RowState::Hovered } else { RowState::Plain };
+                return eilmeldung_item(&view, item, is_cut, is_searching, state, &palette);
+            }
             let (icon, icon_color, mut style) = match &item.kind {
                 SidebarItemKind::Folder(folder) => {
                     let icon = if folder.expanded { format!("{} {} ", icons::CHEVRON_OPEN, icons::FOLDER_OPEN) } else { format!("{} {} ", icons::CHEVRON_CLOSED, icons::FOLDER) };
@@ -97,14 +126,8 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
                 }
                 SidebarItemKind::Note { note_id } => {
                     let note = view.vault.notes.iter().find(|note| note.id == *note_id);
-                    let (icon, icon_color) = match note.map(|note| note.kind) {
-                        Some(crate::vault::VaultFileKind::Base) => (icons::BASE.to_string(), Some(theme.info)),
-                        Some(crate::vault::VaultFileKind::Canvas) => (icons::CANVAS.to_string(), Some(theme.secondary)),
-                        Some(crate::vault::VaultFileKind::Design) => (icons::DESIGN.to_string(), Some(theme.warning)),
-                        Some(crate::vault::VaultFileKind::Word) => (icons::WORD.to_string(), Some(theme.info)),
-                        Some(crate::vault::VaultFileKind::Sheet) => (icons::SHEET.to_string(), Some(theme.success)),
-                        Some(crate::vault::VaultFileKind::Markdown) | None => (icons::NOTE.to_string(), Some(theme.primary)),
-                    };
+                    let (icon, icon_color) = note_icon(theme, note.map(|note| note.kind));
+                    let (icon, icon_color) = (icon.to_string(), Some(icon_color));
                     let icon = format!("{icon} ");
                     let is_match = is_searching && view.vault.notes.iter().position(|note| note.id == *note_id).is_some_and(|index| view.search.search_matched_notes.contains(&index));
                     let style = if is_selected {
@@ -128,33 +151,61 @@ pub fn render_sidebar(f: &mut Frame, view: SidebarView<'_>, area: Rect) -> Sideb
             ListItem::new(Line::from(vec![Span::styled(indent, style), Span::styled(icon, icon_style), Span::styled(display_name.to_string(), style)]))
         })
         .collect();
-    let focused = view.focus == Focus::Sidebar && view.mode == Mode::Normal;
-    let title = if is_searching {
-        let match_count = view.search.search_matched_notes.len();
-        let total_count = view.vault.notes.len();
-        format!(" Found {}/{} ", match_count, total_count)
-    } else {
-        // The toolbar row ("File Tree") is the sidebar's title now; the panel only titles itself for search results.
-        String::new()
+    let highlight_style = match tree_style {
+        TreeStyle::Classic => Style::default().bg(theme.selection).add_modifier(Modifier::BOLD),
+        // The rows carry their own bar (see `tree_rows`); the list adds nothing on top.
+        TreeStyle::Eilmeldung => Style::default(),
     };
-    let frame = PanelFrame { style, theme, title, focused, accent: theme.primary, surface: panel_surface(view.config, theme, SurfaceKind::Side) };
-    let panel_inner = render_panel(f, &frame, list_area);
-    // The toolbar is the top row of the panel's inner area, a divider sits under it, and the list gets the rest.
-    let [toolbar_area, divider_area, inner] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(panel_inner);
-    let toolbar_rects = super::toolbar::render_toolbar(f, theme, view.toolbar, view.toolbar_focus, view.toolbar_buttons, toolbar_area);
-    let divider_color = if focused { theme.primary } else { theme.border };
-    f.render_widget(Paragraph::new(Line::from(Span::styled("─".repeat(divider_area.width as usize), Style::default().fg(divider_color)))), divider_area);
-    let sidebar = List::new(items).highlight_style(Style::default().bg(theme.selection).add_modifier(Modifier::BOLD)).highlight_symbol("");
-    let len = view.vault.sidebar_items.len();
-    let height = inner.height as usize;
-    let selected = Some(view.vault.selected_sidebar_index);
-    let highlighted = if view.toolbar_focus.is_some() { None } else { selected };
-    let top = super::scroll::resolve_list_offset(view.vault.sidebar_scroll, view.vault.sidebar_scroll_anchor, selected, len, height);
+    let sidebar = List::new(items).highlight_style(highlight_style).highlight_symbol("");
     let mut list_state = ListState::default().with_offset(top);
     list_state.select(super::scroll::visible_selection(highlighted, top, height));
     f.render_stateful_widget(sidebar, inner, &mut list_state);
     super::scroll::render_vertical_scrollbar(f, theme, list_area, inner, len, top, height);
     SidebarRender { area: list_area, scroll: top, toolbar_rects }
+}
+
+/// Icon and icon colour of a note row by file kind.
+fn note_icon(theme: &Theme, kind: Option<crate::vault::VaultFileKind>) -> (&'static str, ratatui::style::Color) {
+    use crate::vault::VaultFileKind;
+    match kind {
+        Some(VaultFileKind::Base) => (icons::BASE, theme.info),
+        Some(VaultFileKind::Canvas) => (icons::CANVAS, theme.secondary),
+        Some(VaultFileKind::Design) => (icons::DESIGN, theme.warning),
+        Some(VaultFileKind::Word) => (icons::WORD, theme.info),
+        Some(VaultFileKind::Sheet) => (icons::SHEET, theme.success),
+        Some(VaultFileKind::Markdown) | None => (icons::NOTE, theme.primary),
+    }
+}
+
+/// The colours the `eilmeldung` tree style makes its bars from.
+fn tree_palette(view: &SidebarView<'_>) -> TreePalette {
+    let theme = view.theme;
+    let surface = if view.config.style.is_flat() { panel_surface(view.config, theme, SurfaceKind::Side) } else { (!view.config.transparent_bg).then_some(theme.background) };
+    TreePalette { surface, background: theme.background, foreground: theme.foreground }
+}
+
+/// One file tree row in the `eilmeldung` style (see `tree_rows`).
+fn eilmeldung_item(view: &SidebarView<'_>, item: &crate::app::SidebarItem, is_cut: bool, is_searching: bool, state: RowState, palette: &TreePalette) -> ListItem<'static> {
+    let theme = view.theme;
+    let sidebar_theme = &theme.sidebar;
+    let open_note = view.vault.notes.get(view.vault.selected_note).map(|note| note.id);
+    let row = match &item.kind {
+        SidebarItemKind::Folder(folder) => {
+            let accent = if folder.expanded { sidebar_theme.folder_expanded } else { sidebar_theme.folder };
+            let icon = if folder.expanded { icons::FOLDER_OPEN } else { icons::FOLDER };
+            Row { depth: item.depth, kind: RowKind::Folder { expanded: folder.expanded }, icon, icon_color: None, name: item.display_name.as_str(), count: Some(folder.entries), accent, emphasis: false, cut: is_cut, state }
+        }
+        SidebarItemKind::Note { note_id } => {
+            let note = view.vault.notes.iter().find(|note| note.id == *note_id);
+            let (icon, icon_color) = note_icon(theme, note.map(|note| note.kind));
+            let is_match = is_searching && view.vault.notes.iter().position(|note| note.id == *note_id).is_some_and(|index| view.search.search_matched_notes.contains(&index));
+            // A search hit takes the highlight colour (eilmeldung's `highlighted`); the open note is bold, like its unread rows.
+            let accent = if is_match { theme.warning } else { sidebar_theme.item };
+            Row { depth: item.depth, kind: RowKind::Note, icon, icon_color: Some(icon_color), name: note.map_or("", |note| note.title.as_str()), count: None, accent, emphasis: is_match || open_note == Some(*note_id), cut: is_cut, state }
+        }
+    };
+    let line = tree_rows::row_line(&row, palette);
+    ListItem::new(line).style(tree_rows::row_style(row.accent, palette, state))
 }
 
 /// Screen row of the toolbar: the panel's first inner row (below the title row; both panel styles have one).

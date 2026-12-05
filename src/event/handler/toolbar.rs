@@ -633,8 +633,10 @@ mod tests {
         let mut fixture = Fixture::new();
         at_top(&mut fixture);
         let list = fixture.app.state.sidebar_area;
-        let selection = fixture.app.state.theme.selection;
-        let any_selected = |fixture: &Fixture| (list.x..list.right()).any(|x| (list.y..list.bottom()).any(|y| fixture.terminal.backend().buffer()[(x, y)].bg == selection && y > list.y + 1));
+        // The default eilmeldung tree style draws the selected row as a bar in the row's accent colour.
+        let theme = fixture.app.state.theme.clone();
+        let bars = [theme.sidebar.item, theme.sidebar.folder, theme.sidebar.folder_expanded];
+        let any_selected = |fixture: &Fixture| (list.x..list.right()).any(|x| (list.y..list.bottom()).any(|y| bars.contains(&fixture.terminal.backend().buffer()[(x, y)].bg) && y > list.y + 1));
         assert!(any_selected(&fixture), "the selected row is highlighted normally");
         fixture.key(KeyCode::Up);
         assert!(!any_selected(&fixture), "no list row is highlighted while the toolbar has the keyboard");

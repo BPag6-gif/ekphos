@@ -252,6 +252,8 @@ pub enum SidebarItemKind {
 pub struct SidebarFolder {
     pub path: PathBuf,
     pub expanded: bool,
+    /// Entries directly under the folder (notes and subfolders), shown after its name in the `eilmeldung` tree style.
+    pub entries: usize,
 }
 
 #[derive(Debug, Clone)]

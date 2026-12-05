@@ -75,7 +75,7 @@ impl App {
             }
         }
         self.state.config = config;
-        self.state.theme = Theme::from_name_in(&self.state.config.theme, &Config::themes_dir_in(&self.dependencies.config_dir));
+        self.state.theme = Theme::from_name_styled_in(&self.state.config.theme, &Config::themes_dir_in(&self.dependencies.config_dir), self.state.config.ui.tree_style);
         self.editor.set_line_wrap(self.state.config.editor.line_wrap);
         self.editor.set_tab_width(self.state.config.editor.tab_width);
         self.editor.set_padding(self.state.config.editor.left_padding, self.state.config.editor.right_padding);
@@ -118,7 +118,7 @@ impl App {
     /// re-resolved for the new theme.
     /// Used for both live preview and final apply in the theme selector.
     pub(super) fn apply_theme_named(&mut self, name: &str) {
-        self.state.theme = Theme::from_name_in(name, &Config::themes_dir_in(&self.dependencies.config_dir));
+        self.state.theme = Theme::from_name_styled_in(name, &Config::themes_dir_in(&self.dependencies.config_dir), self.state.config.ui.tree_style);
         self.sync_syntax_theme(name);
         self.update_editor_block();
         self.editor.set_selection_style(Style::default().fg(self.state.theme.foreground).bg(self.state.theme.selection));

@@ -399,7 +399,7 @@ impl App {
         let notes_path = self.state.config.notes_path();
         let root_name = notes_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Notes".to_string());
         let root_expanded = self.vault.folder_states.get(&notes_path).copied().unwrap_or(true); // Root expanded by default
-        self.vault.sidebar_items.push(SidebarItem { kind: SidebarItemKind::Folder(Box::new(SidebarFolder { path: notes_path, expanded: root_expanded })), depth: 0, display_name: root_name });
+        self.vault.sidebar_items.push(SidebarItem { kind: SidebarItemKind::Folder(Box::new(SidebarFolder { path: notes_path, expanded: root_expanded, entries: self.vault.file_tree.len() })), depth: 0, display_name: root_name });
         if root_expanded {
             let tree_clone = self.vault.file_tree.clone();
             self.flatten_tree_into_sidebar(&tree_clone, 1); // Start at depth 1
@@ -409,7 +409,7 @@ impl App {
         for item in items {
             match item {
                 FileTreeItem::Folder(folder) => {
-                    self.vault.sidebar_items.push(SidebarItem { kind: SidebarItemKind::Folder(Box::new(SidebarFolder { path: folder.path.clone(), expanded: folder.expanded })), depth: folder.depth + depth_offset, display_name: folder.name.clone() });
+                    self.vault.sidebar_items.push(SidebarItem { kind: SidebarItemKind::Folder(Box::new(SidebarFolder { path: folder.path.clone(), expanded: folder.expanded, entries: folder.children.len() })), depth: folder.depth + depth_offset, display_name: folder.name.clone() });
                     if folder.expanded {
                         self.flatten_tree_into_sidebar(&folder.children, depth_offset);
                     }

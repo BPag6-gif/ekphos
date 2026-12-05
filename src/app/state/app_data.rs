@@ -669,6 +669,9 @@ pub struct VaultState {
     pub sidebar_scroll: usize,
     /// Selection seen at the last frame; a change means the keyboard moved it and the viewport follows.
     pub sidebar_scroll_anchor: Option<usize>,
+    /// Terminal row the pointer is on while it is over a file tree row (the row hover follows; it stays on screen
+    /// position, so wheel scrolling moves the hover to whichever row slides under the pointer).
+    pub sidebar_hover_row: Option<u16>,
 }
 
 impl VaultState {
@@ -689,6 +692,7 @@ impl VaultState {
             cut_buffer: None,
             sidebar_scroll: 0,
             sidebar_scroll_anchor: None,
+            sidebar_hover_row: None,
         }
     }
     pub(crate) fn replace(&mut self, vault: crate::vault::Vault) {

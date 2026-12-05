@@ -1,0 +1,101 @@
+# Eilmeldung - the palette roles of christo-auer/eilmeldung (look only; no code taken)
+# That app defaults to the terminal's own ANSI colours: foreground white, muted dark grey,
+# accent_primary magenta (headers, links, feeds, bar), accent_secondary blue (categories),
+# accent_tertiary cyan (tags), accent_quaternary / highlight yellow, error red. Terminal ANSI
+# colours vary, so these are fixed hex stand-ins for a typical dark terminal.
+# Role mapping: accent_primary = primary, accent_secondary = secondary, accent_tertiary = info,
+# accent_quaternary = warning. Headings, links, list markers and the status bar brand all share
+# the primary accent; body text is the foreground; chrome and quotes are muted.
+
+[base]
+background = "#16181f"
+background_secondary = "#22252f"
+foreground = "#d7d9e0"
+muted = "#6b7086"
+
+[accent]
+primary = "#d28be8"
+secondary = "#6fb4ff"
+
+[semantic]
+error = "#f2677a"
+warning = "#e8c65c"
+success = "#8fd670"
+info = "#58d0e0"
+
+[ui]
+border = "#3a3e4f"
+border_focused = "#d28be8"
+selection = "#2c2f3d"
+cursor = "#d7d9e0"
+
+[ui.statusbar]
+background = "#16181f"
+foreground = "#d7d9e0"
+brand = "#d28be8"
+mode = "#6b7086"
+separator = "#6b7086"
+
+[ui.dialog]
+background = "#16181f"
+border = "#d28be8"
+title = "#d28be8"
+text = "#d7d9e0"
+
+[ui.sidebar]
+background = "#16181f"
+item = "#d28be8"
+item_selected = "#d28be8"
+folder = "#6fb4ff"
+folder_expanded = "#6fb4ff"
+
+[ui.content]
+background = "#16181f"
+text = "#d7d9e0"
+heading1 = "#d28be8"
+heading2 = "#d28be8"
+heading3 = "#d28be8"
+heading4 = "#d28be8"
+link = "#d28be8"
+link_invalid = "#f2677a"
+code = "#d7d9e0"
+code_background = "#22252f"
+blockquote = "#6b7086"
+list_marker = "#d28be8"
+tag = "#58d0e0"
+tag_background = "#22252f"
+frontmatter = "#d28be8"
+
+[ui.outline]
+background = "#16181f"
+heading1 = "#d28be8"
+heading2 = "#d28be8"
+heading3 = "#d28be8"
+heading4 = "#d28be8"
+
+[ui.search]
+background = "#22252f"
+border = "#d28be8"
+input = "#d7d9e0"
+match_highlight = "#e8c65c"
+match_current = "#f0a35e"
+match_count = "#6b7086"
+
+[ui.editor]
+heading1 = "#d28be8"
+heading2 = "#d28be8"
+heading3 = "#d28be8"
+heading4 = "#d28be8"
+heading5 = "#d28be8"
+heading6 = "#6b7086"
+code = "#d7d9e0"
+link = "#d28be8"
+blockquote = "#6b7086"
+list_marker = "#d28be8"
+bold = "#d7d9e0"
+italic = "#d7d9e0"
+
+[ui.flat]
+surface = "#22252f"
+surface_raised = "#2c3040"
+content_bg = "#16181f"

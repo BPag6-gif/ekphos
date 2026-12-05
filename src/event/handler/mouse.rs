@@ -8,6 +8,15 @@ fn track_editor_hover(app: &mut App, mouse: crossterm::event::MouseEvent) {
     app.editor.set_hover_row(over_editor.then_some(mouse.row));
 }
 
+/// Remember the terminal row of the pointer while it is over a file tree row (what the row hover follows), or forget
+/// it once the pointer is anywhere else, including under a dialog or menu drawn above the tree. Only motion updates it.
+fn track_sidebar_hover(app: &mut App, mouse: crossterm::event::MouseEvent) {
+    if matches!(mouse.kind, MouseEventKind::Moved | MouseEventKind::Drag(_)) {
+        let over_row = matches!(app.state.regions.hit(mouse.column, mouse.row), Some(Target::SidebarItem(_)));
+        app.vault.sidebar_hover_row = over_row.then_some(mouse.row);
+    }
+}
+
 pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEvent) {
     app.state.keymap.reset_pending();
     // Hit-testing reads the regions registered for the last frame; refresh them from the current state first, so
@@ -15,6 +24,7 @@ pub(super) fn handle_mouse_event(app: &mut App, mouse: crossterm::event::MouseEv
     // events before them, and so a mouse event before the first frame still finds its targets.
     ui::regions::build(app, app.state.screen_area);
     track_editor_hover(app, mouse);
+    track_sidebar_hover(app, mouse);
     if handle_menu_bar_mouse(app, mouse) {
         return;
     }

@@ -184,7 +184,7 @@ impl AppBuilder {
             Ok(keymap) => (keymap, None),
             Err(error) => (Keymap::default(), Some(KeybindingWarning::new(error, KeybindingFallback::Defaults))),
         };
-        let theme = Theme::from_name_in(&config.theme, &Config::themes_dir_in(&dependencies.config_dir));
+        let theme = Theme::from_name_styled_in(&config.theme, &Config::themes_dir_in(&dependencies.config_dir), config.ui.tree_style);
         let mut list_state = ListState::default();
         list_state.select(Some(0));
         let mut editor = Editor::new_with_clipboard(vec![String::new()], Arc::clone(&dependencies.clipboard));

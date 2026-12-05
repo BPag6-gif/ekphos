@@ -107,6 +107,20 @@ pub struct UiConfig {
     /// Show the File | Edit | View | Go | Help menu bar across the top of the screen.
     #[serde(default = "default_menu_bar")]
     pub menu_bar: bool,
+    /// How the file tree draws its rows and how the theme's colour roles are shared out (`tree_style`).
+    #[serde(default)]
+    pub tree_style: TreeStyle,
+}
+/// The look of the file tree and of the theme's colour roles (`tree_style` under `[ui]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TreeStyle {
+    /// After christo-auer/eilmeldung: full-width accent bar on the selected row, `▶` / `▼` markers, folders and notes
+    /// in their own accent colours, and one accent shared by headings, links and the status bar brand.
+    #[default]
+    Eilmeldung,
+    /// The original look: tinted selection row, chevron icons, per-level heading colours.
+    Classic,
 }
 impl UiConfig {
     fn is_default(&self) -> bool {
@@ -115,7 +129,7 @@ impl UiConfig {
 }
 impl Default for UiConfig {
     fn default() -> Self {
-        Self { menu_bar: default_menu_bar() }
+        Self { menu_bar: default_menu_bar(), tree_style: TreeStyle::default() }
     }
 }
 fn default_menu_bar() -> bool {
@@ -896,7 +910,7 @@ impl Default for EditorColors {
 }
 /// Names of the official themes bundled into the binary via `include_str!`.
 /// Keep this in sync with the match arms in `ThemeFile::get_bundled_theme`.
-pub const BUNDLED_THEMES: &[&str] = &["ekphos-dawn", "dracula", "kanagawa", "gruvbox-dark-hard", "gruvbox-dark", "gruvbox-dark-soft", "gruvbox-light-hard", "gruvbox-light", "gruvbox-light-soft", "catppuccin-mocha", "catppuccin-macchiato", "catppuccin-frappe", "catppuccin-latte"];
+pub const BUNDLED_THEMES: &[&str] = &["ekphos-dawn", "dracula", "kanagawa", "gruvbox-dark-hard", "gruvbox-dark", "gruvbox-dark-soft", "gruvbox-light-hard", "gruvbox-light", "gruvbox-light-soft", "catppuccin-mocha", "catppuccin-macchiato", "catppuccin-frappe", "catppuccin-latte", "eilmeldung"];
 /// A theme available for selection, with its origin.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThemeEntry {
@@ -928,6 +942,7 @@ impl ThemeFile {
             "catppuccin-macchiato" => include_str!("../themes/catppuccin-macchiato.toml"),
             "catppuccin-frappe" => include_str!("../themes/catppuccin-frappe.toml"),
             "catppuccin-latte" => include_str!("../themes/catppuccin-latte.toml"),
+            "eilmeldung" => include_str!("../themes/eilmeldung.toml"),
             _ => return None,
         };
         Self::load_from_str(content)
@@ -1233,6 +1248,67 @@ impl Theme {
             return Self::from_file(&theme_file);
         }
         Self::from_file(&ThemeFile::default())
+    }
+}
+impl Theme {
+    /// [`Self::from_name_in`], then the colour-role relationships of `tree_style` ([`Self::with_text_roles`] for
+    /// `Eilmeldung`; `Classic` keeps the theme exactly as its file or palette defines it).
+    pub fn from_name_styled_in(name: &str, themes_dir: &std::path::Path, tree_style: TreeStyle) -> Self {
+        Self::from_name_in(name, themes_dir).styled(tree_style)
+    }
+    /// This theme with the role relationships of `tree_style` applied.
+    pub fn styled(self, tree_style: TreeStyle) -> Self {
+        match tree_style {
+            TreeStyle::Eilmeldung => self.with_text_roles(),
+            TreeStyle::Classic => self,
+        }
+    }
+    /// Re-share the theme's palette the way christo-auer/eilmeldung shares its own (look only), keeping every literal
+    /// colour from the theme: the primary accent is the one structural colour (all heading levels, links, list
+    /// markers, the status bar brand, the note names in the file tree), the secondary accent marks folders, the info
+    /// accent marks tags and frontmatter keys, the foreground is reading text (also emphasis and code) and the muted
+    /// colour is chrome (quotes, separators, mode and statistics in the status bar). Backgrounds, borders, selection
+    /// and the semantic warning/error/success colours are left alone.
+    pub fn with_text_roles(mut self) -> Self {
+        let (foreground, muted, primary, secondary, tertiary) = (self.foreground, self.muted, self.primary, self.secondary, self.info);
+        self.statusbar.brand = primary;
+        self.statusbar.mode = muted;
+        self.statusbar.separator = muted;
+        self.sidebar.item = primary;
+        self.sidebar.item_selected = primary;
+        self.sidebar.folder = secondary;
+        self.sidebar.folder_expanded = secondary;
+        let content = &mut self.content;
+        content.text = foreground;
+        content.heading1 = primary;
+        content.heading2 = primary;
+        content.heading3 = primary;
+        content.heading4 = primary;
+        content.link = primary;
+        content.code = foreground;
+        content.blockquote = muted;
+        content.list_marker = primary;
+        content.tag = tertiary;
+        content.frontmatter = primary;
+        let outline = &mut self.outline;
+        outline.heading1 = primary;
+        outline.heading2 = primary;
+        outline.heading3 = primary;
+        outline.heading4 = primary;
+        let editor = &mut self.editor;
+        editor.heading1 = primary;
+        editor.heading2 = primary;
+        editor.heading3 = primary;
+        editor.heading4 = primary;
+        editor.heading5 = primary;
+        editor.heading6 = muted;
+        editor.code = foreground;
+        editor.link = primary;
+        editor.blockquote = muted;
+        editor.list_marker = primary;
+        editor.bold = foreground;
+        editor.italic = foreground;
+        self
     }
 }
 impl Default for Theme {

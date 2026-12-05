@@ -21,6 +21,8 @@ mod context_menu;
 mod menu_bar;
 #[cfg(test)]
 mod menu_bar_tests;
+#[cfg(test)]
+mod tree_style_tests;
 mod design;
 mod diagram;
 mod dialogs;
