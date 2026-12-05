@@ -44,6 +44,8 @@ pub struct TabView {
     pub canvas: Option<CanvasCamera>,
     /// A PDF's page, colours and search (its viewer is closed while the tab is not shown).
     pub pdf: Option<PdfMemento>,
+    /// A table's scroll position and wrap mode.
+    pub csv: Option<CsvMemento>,
 }
 
 /// A canvas' camera and selection (and its undo history while the file is unchanged).
@@ -424,6 +426,7 @@ impl App {
         let modified = edit.as_ref().is_some_and(|editor| editor_differs_from_file(editor, &path));
         let sheet = (kind == crate::vault::VaultFileKind::Sheet && self.structured.sheet.loaded_note == Some(note_id) && self.structured.sheet.workbook.is_some()).then(|| (self.structured.sheet.active, self.structured.sheet.cursors.clone()));
         let pdf = if kind == crate::vault::VaultFileKind::Pdf && self.structured.pdf.loaded_note == Some(note_id) { self.pdf_memento() } else { None };
+        let csv = if kind == crate::vault::VaultFileKind::Csv && self.structured.csv.loaded_note == Some(note_id) { self.csv_memento() } else { None };
         let canvas = (kind == crate::vault::VaultFileKind::Canvas && self.structured.canvas.document.is_some()).then(|| {
             let canvas = &mut self.structured.canvas;
             CanvasCamera { viewport_x: canvas.viewport_x, viewport_y: canvas.viewport_y, zoom: canvas.zoom, selected_node: canvas.selected_node, fingerprint, undo: std::mem::take(&mut canvas.undo), redo: std::mem::take(&mut canvas.redo) }
@@ -442,6 +445,7 @@ impl App {
             sheet,
             canvas,
             pdf,
+            csv,
         };
         let tab = &mut self.state.tabs.tabs[index];
         tab.modified = modified;
@@ -476,6 +480,13 @@ impl App {
                     }
                 }
                 None => self.structured.pdf.restore = Some(memento),
+            }
+        }
+        if let Some(memento) = view.csv {
+            let note = self.current_note().map(|note| note.id);
+            match self.structured.csv.table.as_mut().filter(|_| self.structured.csv.loaded_note == note) {
+                Some(table) => table.restore_position(memento.rows_from, memento.cols_skip, memento.wrap),
+                None => self.structured.csv.restore = Some(memento),
             }
         }
         if let Some(camera) = view.canvas {

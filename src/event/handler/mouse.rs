@@ -307,10 +307,31 @@ fn handle_pdf_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> bool 
     }
 }
 
+/// Mouse on an open table: a click focuses it; the wheel scrolls rows, Shift+wheel and horizontal wheels columns
+/// (through `row_viewport`).
+fn handle_csv_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> bool {
+    match mouse.kind {
+        MouseEventKind::Down(MouseButton::Left) => {
+            app.state.focus = Focus::Content;
+            true
+        }
+        MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+            app.csv_wheel(matches!(mouse.kind, MouseEventKind::ScrollDown), mouse.modifiers.contains(KeyModifiers::SHIFT));
+            true
+        }
+        MouseEventKind::ScrollRight | MouseEventKind::ScrollLeft => {
+            app.csv_wheel(matches!(mouse.kind, MouseEventKind::ScrollRight), true);
+            true
+        }
+        _ => false,
+    }
+}
+
 fn handle_structured_document_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> bool {
     match app.active_document_kind() {
         Some(crate::vault::VaultFileKind::Sheet) => handle_sheet_mouse(app, mouse),
         Some(crate::vault::VaultFileKind::Pdf) => handle_pdf_mouse(app, mouse),
+        Some(crate::vault::VaultFileKind::Csv) => handle_csv_mouse(app, mouse),
         Some(crate::vault::VaultFileKind::Base) => match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let pointer = ratatui::layout::Position::new(mouse.column, mouse.row);

@@ -4,6 +4,9 @@ pub mod canvas;
 pub mod clipboard;
 pub mod config;
 pub mod core;
+// Ported csvlens code keeps its own formatting (see the module docs).
+#[rustfmt::skip]
+pub mod csvlens;
 pub mod design;
 pub(crate) mod diagram;
 pub(crate) mod diagram_text;

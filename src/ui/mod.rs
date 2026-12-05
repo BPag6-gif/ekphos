@@ -20,6 +20,7 @@ mod outline;
 pub mod pane_focus;
 mod panel;
 mod pdf_view;
+mod csv_view;
 mod properties_dialog;
 #[cfg(test)]
 mod quote_tests;
@@ -140,6 +141,7 @@ fn render_frame(f: &mut Frame, app: &mut App) {
             Some(crate::vault::VaultFileKind::Canvas) => canvas_view::render_canvas_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Sheet) => sheet_view::render_sheet_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Pdf) => pdf_view::render_pdf_view(f, app, chunks[1]),
+            Some(crate::vault::VaultFileKind::Csv) => csv_view::render_csv_view(f, app, chunks[1]),
             Some(crate::vault::VaultFileKind::Markdown | crate::vault::VaultFileKind::Design | crate::vault::VaultFileKind::Word) | None => render_content(f, app, chunks[1]),
         },
         Mode::Edit => {

@@ -138,10 +138,14 @@ impl App {
             self.structured.base = BaseViewState::default();
             self.structured.canvas = CanvasViewState::default();
             self.close_pdf();
+            self.close_csv();
             return;
         };
         if kind != crate::vault::VaultFileKind::Pdf {
             self.close_pdf();
+        }
+        if kind != crate::vault::VaultFileKind::Csv {
+            self.close_csv();
         }
         if kind.renders_as_markdown() {
             self.structured.base_worker.cancel();
@@ -162,6 +166,12 @@ impl App {
                 self.structured.canvas = CanvasViewState::default();
                 self.refresh_sheet();
                 self.sync_sheet_outline();
+            }
+            crate::vault::VaultFileKind::Csv => {
+                self.structured.base_worker.cancel();
+                self.structured.base = BaseViewState::default();
+                self.structured.canvas = CanvasViewState::default();
+                self.refresh_csv();
             }
             crate::vault::VaultFileKind::Pdf => {
                 self.structured.base_worker.cancel();
@@ -276,6 +286,7 @@ impl App {
         self.structured.canvas = CanvasViewState::default();
         self.structured.parse_key = None;
         self.close_pdf();
+        self.close_csv();
     }
 
     pub fn base_move_selection(&mut self, delta: isize) {

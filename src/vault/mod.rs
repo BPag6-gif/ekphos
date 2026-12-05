@@ -36,16 +36,21 @@ pub enum VaultFileKind {
     /// A Word document (`Name.docx`): read-only. Its body is the document converted to Markdown in memory
     /// (`crate::core::docx`); nothing is ever written back.
     Word,
-    /// A spreadsheet (`.xlsx`, `.xlsm`, `.xls`, `.ods`, `.csv`, `.tsv`): read-only, shown as a cell grid
-    /// (`crate::sheet`). It has no Markdown body: the body is empty and the cells load in the background.
+    /// A spreadsheet (`.xlsx`, `.xlsm`, `.xls`, `.ods`): read-only, shown as a cell grid (`crate::sheet`). It
+    /// has no Markdown body: the body is empty and the cells load in the background.
     Sheet,
     /// A PDF (`.pdf`): read-only, shown by the page viewer after tdf (`crate::pdf`), which takes over the
     /// content and outline panes. No Markdown body.
     Pdf,
+    /// A delimited text table (`.csv`, `.tsv`): read-only, shown by the table viewer after csvlens
+    /// (`crate::csvlens`), which takes over the content and outline panes. No Markdown body.
+    Csv,
 }
 
-/// The spreadsheet extensions Ekphos opens (lower case).
-pub const SHEET_EXTENSIONS: [&str; 6] = ["xlsx", "xlsm", "xls", "ods", "csv", "tsv"];
+/// The spreadsheet extensions Ekphos opens as a cell grid (lower case).
+pub const SHEET_EXTENSIONS: [&str; 4] = ["xlsx", "xlsm", "xls", "ods"];
+/// The delimited-text extensions Ekphos opens in the table viewer (lower case).
+pub const CSV_EXTENSIONS: [&str; 2] = ["csv", "tsv"];
 
 /// Whether `path` is an office or editor lock file (`~$Book.xlsx`, `.~lock.Book.ods#`), which is not a document.
 fn is_lock_file(path: &Path) -> bool {
@@ -68,6 +73,7 @@ impl VaultFileKind {
             Some(extension) if extension.eq_ignore_ascii_case("docx") && !is_lock_file(path) => Some(Self::Word),
             Some(extension) if SHEET_EXTENSIONS.iter().any(|sheet| extension.eq_ignore_ascii_case(sheet)) && !is_lock_file(path) => Some(Self::Sheet),
             Some(extension) if extension.eq_ignore_ascii_case("pdf") => Some(Self::Pdf),
+            Some(extension) if CSV_EXTENSIONS.iter().any(|csv| extension.eq_ignore_ascii_case(csv)) && !is_lock_file(path) => Some(Self::Csv),
             _ => None,
         }
     }
@@ -82,6 +88,8 @@ impl VaultFileKind {
             // The family's usual one; the actual extension of a file is its path's.
             Self::Sheet => "xlsx",
             Self::Pdf => "pdf",
+            // The usual one; the actual extension of a file is its path's (`.tsv` stays `.tsv`).
+            Self::Csv => "csv",
         }
     }
 
@@ -94,6 +102,7 @@ impl VaultFileKind {
             Self::Word => "Word document",
             Self::Sheet => "Spreadsheet",
             Self::Pdf => "PDF document",
+            Self::Csv => "Table",
         }
     }
 
@@ -112,21 +121,21 @@ impl VaultFileKind {
     }
 
     /// Whether Ekphos never writes this kind (edit, save, highlight and task toggling are all refused): Word
-    /// documents, spreadsheets and PDFs.
+    /// documents, spreadsheets, PDFs and tables.
     pub const fn is_read_only(self) -> bool {
-        matches!(self, Self::Word | Self::Sheet | Self::Pdf)
+        matches!(self, Self::Word | Self::Sheet | Self::Pdf | Self::Csv)
     }
 
     /// Whether this kind's viewer takes over the content pane AND the outline pane: it is drawn over their
     /// combined rectangle, the outline is hidden and pane focus skips it. The one place that rule lives
     /// (`ui::render_frame` lays the panes out from it, `App::toggle_focus` skips the pane by it).
     pub const fn takes_over_outline(self) -> bool {
-        matches!(self, Self::Pdf)
+        matches!(self, Self::Pdf | Self::Csv)
     }
 
     /// Whether Ekphos reads this kind's file itself rather than as a UTF-8 body (the note body is empty).
     pub const fn has_no_text_body(self) -> bool {
-        matches!(self, Self::Sheet | Self::Pdf)
+        matches!(self, Self::Sheet | Self::Pdf | Self::Csv)
     }
 
     /// What is shown when something would change a read-only document of this kind.
@@ -134,6 +143,7 @@ impl VaultFileKind {
         match self {
             Self::Sheet => "Spreadsheets are read-only",
             Self::Pdf => "PDFs are read-only",
+            Self::Csv => "Tables are read-only",
             _ => "Word documents are read-only",
         }
     }

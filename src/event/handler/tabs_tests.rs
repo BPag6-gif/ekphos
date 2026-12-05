@@ -51,7 +51,7 @@ impl TabsApp {
         }
         std::fs::write(vault.join("Docs/Index.md"), "# Docs index\n").unwrap();
         std::fs::write(vault.join("Other/Index.md"), "# Other index\n").unwrap();
-        std::fs::write(vault.join("Data.csv"), "name,qty\napple,3\npear,5\n").unwrap();
+        std::fs::write(vault.join("Data.xlsx"), crate::sheet::test_support::tall_xlsx(3)).unwrap();
         let body = format!("<w:p><w:r><w:t>Quarterly report</w:t></w:r></w:p>{}", para("Revenue grew."));
         std::fs::write(vault.join("Report.docx"), docx_with(&body, &[("word/styles.xml", xml_part("styles", ""))])).unwrap();
         let mut config = Config { general: crate::config::GeneralConfig { welcome_shown: false, check_updates: false, ..Default::default() }, ..Default::default() };
@@ -342,7 +342,7 @@ fn a_tab_in_edit_mode_keeps_its_buffer_and_undo_history() {
 #[test]
 fn a_spreadsheet_tab_keeps_its_cell_cursor() {
     let mut f = TabsApp::new();
-    f.middle_click_file("Data.csv");
+    f.middle_click_file("Data.xlsx");
     f.wait_for_sheet();
     f.app.sheet_jump(2, 1, false);
     assert_eq!((f.app.structured.sheet.cursor().row, f.app.structured.sheet.cursor().column), (2, 1));
@@ -467,7 +467,7 @@ fn tab_keys_are_configurable() {
 #[test]
 fn inside_a_spreadsheet_ctrl_page_down_still_switches_sheets_and_gt_switches_tabs() {
     let mut f = TabsApp::new();
-    f.middle_click_file("Data.csv");
+    f.middle_click_file("Data.xlsx");
     f.wait_for_sheet();
     f.app.state.focus = Focus::Content;
     f.next_tab_keys();

@@ -701,6 +701,16 @@ pub fn render_help_dialog(f: &mut Frame, app: &App) -> usize {
         left_content.push(Line::from(vec![Span::styled(format!(" {keys:<21} "), key_style), Span::styled(description, desc_style)]));
     }
     left_content.push(Line::from(""));
+    left_content.push(Line::from(Span::styled(" PDFs (read-only)", header_style)));
+    for (keys, description) in [("l h / arrows", "Next / previous page"), ("j k / PgDn PgUp", "Next / previous screen (one or two pages)"), ("g G / Home End", "First / last page"), ("12 Enter", "Go to page 12"), ("/  n N", "Search; next / previous page with a hit"), ("i", "Invert the colours"), ("wheel", "Turn pages")] {
+        left_content.push(Line::from(vec![Span::styled(format!(" {keys:<21} "), key_style), Span::styled(description, desc_style)]));
+    }
+    left_content.push(Line::from(""));
+    left_content.push(Line::from(Span::styled(" Tables: csv, tsv (read-only)", header_style)));
+    for (keys, description) in [("h j k l / arrows", "Move the selection / scroll"), ("s", "Row, column or cell selection"), ("/  n N", "Find with a regex; next / previous"), ("&  *", "Filter rows / columns by regex"), ("Shift+J, Ctrl+J", "Sort by the column (auto, natural)"), ("y, Enter", "Copy the row or cell (TSV)"), ("m M Ctrl+E", "Mark rows, clear, copy marked"), ("-S -W, > <, f<n>", "Wrap, column width, freeze columns"), ("r  ?", "Reset the view; csvlens help")] {
+        left_content.push(Line::from(vec![Span::styled(format!(" {keys:<21} "), key_style), Span::styled(description, desc_style)]));
+    }
+    left_content.push(Line::from(""));
     left_content.extend([
         Line::from(Span::styled(" Help dialog", header_style)),
         Line::from(vec![Span::styled(format!(" {:<21} ", "j/k or ↑/↓"), key_style), Span::styled("Scroll one line", desc_style)]),

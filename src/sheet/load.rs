@@ -27,13 +27,7 @@ pub fn spawn_load(path: PathBuf, generation: u64, sender: Sender<LoadResult>) {
 
 /// Read a spreadsheet file. `Err` is a sentence for the viewer, never a panic.
 pub fn load_workbook(path: &Path) -> Result<Workbook, String> {
-    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase();
-    let workbook = match extension.as_str() {
-        "csv" => load_delimited(path, b','),
-        "tsv" => load_delimited(path, b'\t'),
-        _ => load_calamine(path),
-    }
-    .map_err(|error| format!("Couldn't read this spreadsheet: {error}"))?;
+    let workbook = load_calamine(path).map_err(|error| format!("Couldn't read this spreadsheet: {error}"))?;
     if workbook.sheets.is_empty() {
         return Err("Couldn't read this spreadsheet: it has no sheets".to_string());
     }
@@ -99,34 +93,4 @@ fn duration_text(days: f64) -> String {
     let sign = if seconds < 0 { "-" } else { "" };
     let seconds = seconds.abs();
     format!("{sign}{}:{:02}:{:02}", seconds / 3600, seconds % 3600 / 60, seconds % 60)
-}
-
-fn load_delimited(path: &Path, delimiter: u8) -> Result<Workbook, String> {
-    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
-    let name = path.file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or_else(|| "Sheet1".to_string());
-    Ok(Workbook { sheets: vec![parse_delimited(&name, bytes, delimiter)?] })
-}
-
-/// A delimited text file as one sheet. Cells that read as numbers keep their text and align right.
-pub fn parse_delimited(name: &str, bytes: &[u8], delimiter: u8) -> Result<SheetData, String> {
-    let mut reader = csv::ReaderBuilder::new().has_headers(false).flexible(true).delimiter(delimiter).from_reader(bytes);
-    let mut rows = Vec::new();
-    for record in reader.byte_records() {
-        let record = record.map_err(|error| error.to_string())?;
-        rows.push(record.iter().map(|field| cell_from_text(&String::from_utf8_lossy(field))).collect());
-    }
-    Ok(SheetData::new(name, rows, HashMap::new()))
-}
-
-fn cell_from_text(text: &str) -> CellValue {
-    if text.is_empty() {
-        return CellValue::Empty;
-    }
-    let trimmed = text.trim();
-    let padded_integer = trimmed.len() > 1 && trimmed.starts_with('0') && !trimmed.starts_with("0.");
-    if !padded_integer && trimmed.parse::<f64>().is_ok_and(f64::is_finite) {
-        return CellValue::Numeric(trimmed.to_string());
-    }
-    CellValue::Text(text.to_string())
 }

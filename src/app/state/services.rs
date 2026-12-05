@@ -11,6 +11,7 @@ impl App {
         let base_changed = self.poll_base_evaluation();
         let sheet_changed = self.poll_sheet_load();
         let pdf_changed = self.poll_pdf();
+        let csv_changed = self.poll_csv();
         let structured_changed = self.poll_structured_vault();
         let pending_images = self.pending_image_count();
         let syntax_status = self.syntax_service_status();
@@ -30,6 +31,7 @@ impl App {
         let redraw = base_changed
             || sheet_changed
             || pdf_changed
+            || csv_changed
             || structured_changed
             || images_changed
             || self.pending_image_count() < pending_images
@@ -48,7 +50,7 @@ impl App {
         let base_work = self.base_evaluation_pending();
         let structured_work = self.editor.mode == Mode::Normal && self.active_document_kind() == Some(crate::vault::VaultFileKind::Base);
         let sheet_work = self.sheet_loading();
-        let pdf_work = self.pdf_busy();
+        let pdf_work = self.pdf_busy() || self.csv_busy();
         let has_work = structured_work
             || base_work
             || sheet_work

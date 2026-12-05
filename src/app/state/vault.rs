@@ -497,7 +497,7 @@ impl App {
             crate::vault::VaultFileKind::Canvas => "{\n  \"nodes\": [],\n  \"edges\": []\n}\n".to_string(),
             crate::vault::VaultFileKind::Base => "views:\n  - type: table\n    name: Table\n".to_string(),
             crate::vault::VaultFileKind::Design => crate::design::format::new_file_contents(),
-            crate::vault::VaultFileKind::Word | crate::vault::VaultFileKind::Sheet | crate::vault::VaultFileKind::Pdf => return false,
+            crate::vault::VaultFileKind::Word | crate::vault::VaultFileKind::Sheet | crate::vault::VaultFileKind::Pdf | crate::vault::VaultFileKind::Csv => return false,
         };
         if let Err(error) = crate::vault::save_note(&file_path, &content) {
             self.state.dialog_error = Some(format!("Unable to create {}: {error}", kind.display_name().to_ascii_lowercase()));
@@ -680,7 +680,7 @@ impl App {
             return false;
         };
         // A spreadsheet keeps its own extension (`.csv`, `.ods`, ...), whatever its kind's usual one.
-        let extension = if self.vault.notes[note_index].kind == crate::vault::VaultFileKind::Sheet { old_path.extension().and_then(|extension| extension.to_str()).unwrap_or(kind_extension).to_string() } else { kind_extension.to_string() };
+        let extension = if matches!(self.vault.notes[note_index].kind, crate::vault::VaultFileKind::Sheet | crate::vault::VaultFileKind::Csv) { old_path.extension().and_then(|extension| extension.to_str()).unwrap_or(kind_extension).to_string() } else { kind_extension.to_string() };
         let new_file_path = match self.confined_child_path(parent, new_name, Some(&extension)) {
             Ok(path) => path,
             Err(error) => {

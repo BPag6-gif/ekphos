@@ -334,6 +334,8 @@ mod lifecycle;
 mod links;
 mod memory;
 pub use memory::*;
+mod csv_state;
+pub use csv_state::*;
 mod pdf_state;
 pub use pdf_state::*;
 mod search_state;

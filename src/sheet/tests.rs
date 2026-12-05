@@ -1,4 +1,4 @@
-use super::load::{load_workbook, parse_delimited};
+use super::load::load_workbook;
 use super::test_support::{sample_xlsx, tall_xlsx};
 use super::*;
 use std::path::PathBuf;
@@ -49,34 +49,6 @@ fn formulas_show_in_the_bar_and_their_cached_values_in_the_cells() {
     assert_eq!(sales.raw(2, 4), "=B3*2");
     assert_eq!(sales.raw(1, 1), "3", "a plain cell shows its value");
     assert_eq!(sales.raw(1, 0), "Apples");
-}
-
-#[test]
-fn delimited_text_keeps_numbers_as_written_and_ragged_rows() {
-    let sheet = parse_delimited("Data", b"name,qty,code\n\"Smith, J\",1.50,007\nx,-2\n\n", b',').unwrap();
-    assert_eq!(sheet.name, "Data");
-    assert_eq!(sheet.cell(1, 0), &CellValue::Text("Smith, J".into()));
-    assert_eq!(sheet.cell(1, 1), &CellValue::Numeric("1.50".into()));
-    assert_eq!(sheet.cell(1, 2), &CellValue::Text("007".into()), "zero-padded codes stay text");
-    assert_eq!(sheet.cell(2, 1).display(), "-2");
-    assert_eq!(sheet.cell(2, 2), &CellValue::Empty);
-    assert_eq!((sheet.row_count(), sheet.column_count()), (3, 3), "blank lines are skipped by the reader");
-    let tabs = parse_delimited("T", b"a\tb\n1\t2", b'\t').unwrap();
-    assert_eq!(tabs.cell(1, 1).display(), "2");
-}
-
-#[test]
-fn csv_and_tsv_files_load_through_the_file_loader() {
-    let csv = file("Prices.csv", "\u{feff}item,price\nTea,3.5\n".as_bytes());
-    let book = load_workbook(&csv).unwrap();
-    forget(&csv);
-    assert_eq!(book.sheets[0].name, "Prices");
-    assert_eq!(book.sheets[0].cell(0, 0), &CellValue::Text("item".into()), "a byte order mark is dropped");
-    assert!(book.sheets[0].cell(1, 1).is_right_aligned());
-    let tsv = file("Grid.TSV", b"a\tb\n");
-    let book = load_workbook(&tsv).unwrap();
-    forget(&tsv);
-    assert_eq!(book.sheets[0].cell(0, 1), &CellValue::Text("b".into()));
 }
 
 #[test]
@@ -135,7 +107,8 @@ fn numbers_are_shown_without_float_noise() {
 
 #[test]
 fn a_range_copies_as_tab_separated_text() {
-    let sheet = parse_delimited("S", b"a,b,c\n1,\"two\nlines\",3\n4,5,6\n", b',').unwrap();
+    let text = |value: &str| CellValue::Text(value.to_string());
+    let sheet = SheetData::new("S", vec![vec![text("a"), text("b"), text("c")], vec![text("1"), text("two\nlines"), text("3")], vec![text("4"), text("5"), text("6")]], HashMap::new());
     assert_eq!(sheet.tsv(CellRange::between((0, 0), (0, 2))), "a\tb\tc");
     assert_eq!(sheet.tsv(CellRange::between((1, 2), (0, 1))), "b\tc\ntwo lines\t3", "corners in any order, line breaks flattened");
     assert_eq!(sheet.tsv(CellRange::between((2, 2), (2, 2))), "6");

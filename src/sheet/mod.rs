@@ -5,7 +5,7 @@
 //! yank it) follows [maaslalani/sheets](https://github.com/maaslalani/sheets), a Go terminal spreadsheet (MIT).
 //! No code is shared with it: this is an independent Rust implementation of the same interaction design.
 //!
-//! [`load`] reads `.xlsx`/`.xlsm`/`.xls`/`.ods` (calamine) and `.csv`/`.tsv` (csv) into a [`Workbook`] off the
+//! [`load`] reads `.xlsx`/`.xlsm`/`.xls`/`.ods` (calamine) into a [`Workbook`] off the
 //! UI thread. Cached values are shown; a formula, when the file stores one, appears in the content bar as written.
 //! Nothing is evaluated and nothing is ever written back.
 use std::borrow::Cow;
@@ -33,7 +33,7 @@ pub enum CellValue {
     Empty,
     Text(String),
     Number(f64),
-    /// A number shown as written (an integer too big for `f64`, or a number in a CSV file).
+    /// A number shown as written (an integer too big for `f64`).
     Numeric(String),
     Bool(bool),
     /// A date or time, already formatted (ISO 8601).

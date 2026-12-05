@@ -483,7 +483,7 @@ fn register_base(app: &App, regions: &mut ClickRegions) {
                 regions.register(*rect, Target::SheetTab(*index));
             }
         }
-        Some(VaultFileKind::Pdf) => {
+        Some(VaultFileKind::Pdf | VaultFileKind::Csv) => {
             regions.register(app.state.content_area, Target::ContentBlank);
         }
         Some(VaultFileKind::Canvas) => {

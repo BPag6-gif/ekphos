@@ -185,8 +185,10 @@ fn render_status_line(f: &mut Frame, app: &App, area: Rect) {
     let zen_indicator = if app.state.zen_mode { vec![Span::styled("zen  ", Style::default().fg(theme.info).add_modifier(Modifier::BOLD))] } else { vec![] };
     let sheet_open = app.editor.mode == Mode::Normal && app.active_document_kind() == Some(crate::vault::VaultFileKind::Sheet);
     let pdf_status = if app.editor.mode == Mode::Normal { app.pdf_page_status() } else { None };
+    let csv_status = if app.editor.mode == Mode::Normal { app.csv_status() } else { None };
     let read_only_label = match app.active_document_kind() {
         Some(crate::vault::VaultFileKind::Pdf) => "PDF · read-only  ",
+        Some(crate::vault::VaultFileKind::Csv) => "Table · read-only  ",
         _ if sheet_open => "Spreadsheet · read-only  ",
         _ => "Word · read-only  ",
     };
@@ -194,6 +196,10 @@ fn render_status_line(f: &mut Frame, app: &App, area: Rect) {
     // A spreadsheet has no words or scroll percentage: it shows its size and the cursor's cell instead.
     let (stats, position) = match app.structured.sheet.sheet().filter(|_| sheet_open) {
         _ if pdf_status.is_some() => (Span::styled(pdf_status.unwrap_or_default(), Style::default().fg(statusbar.mode)), Span::raw("")),
+        _ if csv_status.is_some() => {
+            let (rows, position) = csv_status.unwrap_or_default();
+            (Span::styled(rows, Style::default().fg(statusbar.mode)), Span::styled(position, Style::default().fg(statusbar.mode)))
+        }
         Some(sheet) => {
             let cursor = app.structured.sheet.cursor();
             (Span::styled(format!("{} rows", sheet.row_count()), Style::default().fg(statusbar.mode)), Span::styled(format!("  {}", crate::sheet::address(cursor.row, cursor.column)), Style::default().fg(statusbar.mode)))

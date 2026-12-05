@@ -26,13 +26,39 @@ impl Drop for SheetApp {
     }
 }
 
-/// `n,row n,n*1.5` lines, plus a header.
-fn numbered_csv(rows: usize) -> Vec<u8> {
-    let mut text = String::from("id,name,value\n");
-    for row in 1..=rows {
-        text.push_str(&format!("{row},row {row},{}\n", row as f64 * 1.5));
+/// A header (`id | name | value`) and then `n | row n | n * 1.5` rows, as a workbook.
+fn numbered_xlsx(rows: usize) -> Vec<u8> {
+    numbered_xlsx_with(rows, None)
+}
+
+/// [`numbered_xlsx`], with the name of row `edited.0` replaced by `edited.1`.
+fn numbered_xlsx_with(rows: usize, edited: Option<(usize, &str)>) -> Vec<u8> {
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let sheet = book.add_worksheet();
+    for (column, title) in ["id", "name", "value"].into_iter().enumerate() {
+        sheet.write_string(0, column as u16, title).unwrap();
     }
-    text.into_bytes()
+    for row in 1..=rows {
+        sheet.write_number(row as u32, 0, row as f64).unwrap();
+        match edited {
+            Some((edited_row, text)) if edited_row == row => sheet.write_string(row as u32, 1, text).unwrap(),
+            _ => sheet.write_string(row as u32, 1, format!("row {row}")).unwrap(),
+        };
+        sheet.write_number(row as u32, 2, row as f64 * 1.5).unwrap();
+    }
+    book.save_to_buffer().unwrap()
+}
+
+/// One sheet holding the given rows of text cells.
+fn text_xlsx(rows: &[Vec<String>]) -> Vec<u8> {
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let sheet = book.add_worksheet();
+    for (row, cells) in rows.iter().enumerate() {
+        for (column, text) in cells.iter().enumerate() {
+            sheet.write_string(row as u32, column as u16, text).unwrap();
+        }
+    }
+    book.save_to_buffer().unwrap()
 }
 
 impl SheetApp {
@@ -65,7 +91,7 @@ impl SheetApp {
 
     /// Wait for the background read, then draw.
     fn settle(&mut self) {
-        for _ in 0..600 {
+        for _ in 0..6000 {
             self.app.poll_background();
             if !self.app.sheet_loading() {
                 break;
@@ -155,10 +181,10 @@ impl SheetApp {
 #[test]
 fn the_tree_lists_spreadsheets_and_skips_lock_files() {
     let fixture = SheetApp::new(
-        &[("Book.xlsx", sample_xlsx()), ("~$Book.xlsx", b"owner".to_vec()), (".~lock.Calc.ods#", b"lock".to_vec()), ("Old.xls", vec![0; 8]), ("Open.ods", vec![0; 8]), ("Macro.XLSM", vec![0; 8]), ("data.csv", numbered_csv(2)), ("data2.tsv", b"a\tb".to_vec()), ("Skip.xlsb", vec![0; 8])],
+        &[("Book.xlsx", sample_xlsx()), ("~$Book.xlsx", b"owner".to_vec()), (".~lock.Calc.ods#", b"lock".to_vec()), ("Old.xls", vec![0; 8]), ("Open.ods", vec![0; 8]), ("Macro.XLSM", vec![0; 8]), ("Skip.xlsb", vec![0; 8])],
         "Book.xlsx",
     );
-    assert_eq!(fixture.titles(), ["Book", "Macro", "Note", "Old", "Open", "data", "data2"]);
+    assert_eq!(fixture.titles(), ["Book", "Macro", "Note", "Old", "Open"]);
     assert!(fixture.app.vault.notes.iter().filter(|note| note.title != "Note").all(|note| note.kind == VaultFileKind::Sheet));
     assert!(fixture.screen().contains(crate::ui::icons::SHEET), "the spreadsheet icon is drawn in the tree:\n{}", fixture.screen());
     assert!(crate::vault::VaultFileKind::Sheet.is_read_only() && !VaultFileKind::Sheet.is_markdown() && !VaultFileKind::Sheet.renders_as_markdown());
@@ -198,7 +224,7 @@ fn the_bar_shows_the_address_and_the_formula_of_the_current_cell() {
 
 #[test]
 fn vim_keys_and_arrows_move_the_cell_cursor() {
-    let mut fixture = SheetApp::sized(&[("Data.csv", numbered_csv(60))], "Data.csv", 16);
+    let mut fixture = SheetApp::sized(&[("Data.xlsx", numbered_xlsx(60))], "Data.xlsx", 16);
     fixture.keys("jjj");
     assert_eq!(fixture.cursor(), (3, 0));
     fixture.keys("l");
@@ -235,7 +261,7 @@ fn vim_keys_and_arrows_move_the_cell_cursor() {
 
 #[test]
 fn the_view_follows_the_cursor_at_the_edges() {
-    let mut fixture = SheetApp::sized(&[("Data.csv", numbered_csv(60))], "Data.csv", 16);
+    let mut fixture = SheetApp::sized(&[("Data.xlsx", numbered_xlsx(60))], "Data.xlsx", 16);
     let rows = fixture.app.structured.sheet.view.rows_visible;
     assert!(rows >= 5 && rows < 30, "{rows}");
     for _ in 0..rows - 1 {
@@ -259,8 +285,8 @@ fn the_view_follows_the_cursor_at_the_edges() {
 
 #[test]
 fn the_view_follows_the_cursor_across_columns() {
-    let wide: String = (0..40).map(|column| format!("column number {column}")).collect::<Vec<_>>().join(",");
-    let mut fixture = SheetApp::new(&[("Wide.csv", format!("{wide}\n{wide}\n").into_bytes())], "Wide.csv");
+    let wide: Vec<String> = (0..40).map(|column| format!("column number {column}")).collect();
+    let mut fixture = SheetApp::new(&[("Wide.xlsx", text_xlsx(&[wide.clone(), wide]))], "Wide.xlsx");
     assert_eq!(fixture.app.structured.sheet.cursor().left, 0);
     for _ in 0..39 {
         fixture.keys("l");
@@ -296,7 +322,7 @@ fn numbers_sit_against_the_right_edge_of_their_column_and_text_against_the_left(
 #[test]
 fn long_cells_are_cut_with_an_ellipsis() {
     let long = "x".repeat(60);
-    let fixture = SheetApp::new(&[("Long.csv", format!("{long},short\n").into_bytes())], "Long.csv");
+    let fixture = SheetApp::new(&[("Long.xlsx", text_xlsx(&[vec![long, "short".to_string()]]))], "Long.xlsx");
     let screen = fixture.screen();
     let row = screen.lines().find(|line| line.contains(" 1│")).expect("the first row is drawn");
     assert!(row.contains(&format!("│ {}…│", "x".repeat(29))), "30 cells wide, the last an ellipsis: {row}");
@@ -339,7 +365,7 @@ fn sheets_switch_by_key_and_by_click_and_from_the_outline() {
 
 #[test]
 fn the_wheel_scrolls_through_the_shared_viewport_code() {
-    let mut fixture = SheetApp::sized(&[("Data.csv", numbered_csv(200))], "Data.csv", 16);
+    let mut fixture = SheetApp::sized(&[("Data.xlsx", numbered_xlsx(200))], "Data.xlsx", 16);
     let rows = fixture.app.structured.sheet.view.rows_visible;
     let (x, y) = fixture.cell_position(2, 1);
     let before = wheel_calls();
@@ -365,8 +391,8 @@ fn the_wheel_scrolls_through_the_shared_viewport_code() {
     fixture.draw();
     assert_eq!(fixture.top(), 0);
     // Sideways, through the same code.
-    let wide: String = (0..30).map(|column| format!("column {column}")).collect::<Vec<_>>().join(",");
-    let mut wide = SheetApp::new(&[("Wide.csv", format!("{wide}\n").into_bytes())], "Wide.csv");
+    let wide: Vec<String> = (0..30).map(|column| format!("column {column}")).collect();
+    let mut wide = SheetApp::new(&[("Wide.xlsx", text_xlsx(&[wide]))], "Wide.xlsx");
     let (x, y) = wide.cell_position(0, 0);
     let before = wheel_calls();
     wide.mouse(MouseEventKind::ScrollRight, x, y);
@@ -382,7 +408,7 @@ fn the_wheel_scrolls_through_the_shared_viewport_code() {
 
 #[test]
 fn a_huge_sheet_lays_out_only_the_cells_on_screen() {
-    let mut fixture = SheetApp::sized(&[("Huge.csv", numbered_csv(100_000))], "Huge.csv", 20);
+    let mut fixture = SheetApp::sized(&[("Huge.xlsx", numbered_xlsx(100_000))], "Huge.xlsx", 20);
     let view = &fixture.app.structured.sheet.view;
     let on_screen = view.rows_visible * view.columns.len();
     assert!(on_screen > 0 && on_screen < 100, "{on_screen}");
@@ -467,7 +493,7 @@ fn find_jumps_the_cursor_to_the_matching_cell() {
 
 #[test]
 fn spreadsheets_are_never_written_and_every_edit_is_refused() {
-    let mut fixture = SheetApp::new(&[("Book.xlsx", sample_xlsx()), ("Data.csv", numbered_csv(3))], "Book.xlsx");
+    let mut fixture = SheetApp::new(&[("Book.xlsx", sample_xlsx()), ("Data.xlsx", numbered_xlsx(3))], "Book.xlsx");
     let path = fixture.vault().join("Book.xlsx");
     let before = std::fs::read(&path).unwrap();
     assert!(fixture.app.is_read_only());
@@ -484,9 +510,9 @@ fn spreadsheets_are_never_written_and_every_edit_is_refused() {
     assert!(!fixture.app.annotations_available());
     assert!(!fixture.app.persist_active_body("overwritten".to_string()));
     assert_eq!(crate::vault::save_note(&path, "overwritten").unwrap_err().to_string(), SPREADSHEET_READ_ONLY);
-    assert!(crate::vault::save_note(&fixture.vault().join("Data.csv"), "x").is_err());
+    assert!(crate::vault::save_note(&fixture.vault().join("Data.xlsx"), "x").is_err());
     assert_eq!(std::fs::read(&path).unwrap(), before, "the workbook was never written");
-    assert_eq!(std::fs::read_to_string(fixture.vault().join("Data.csv")).unwrap(), String::from_utf8(numbered_csv(3)).unwrap());
+    assert_eq!(std::fs::read(fixture.vault().join("Data.xlsx")).unwrap(), numbered_xlsx(3));
     // Letters that edit in a spreadsheet program do nothing here.
     for key in ['i', 'a', 'x', 'd', 'p'] {
         fixture.key(KeyCode::Char(key));
@@ -510,11 +536,11 @@ fn the_menu_offers_a_spreadsheet_in_the_tree_nothing_that_moves_or_edits_it() {
 
 #[test]
 fn renaming_a_spreadsheet_keeps_its_own_extension() {
-    let mut fixture = SheetApp::new(&[("Data.csv", numbered_csv(3))], "Data.csv");
-    let index = (0..fixture.app.vault.sidebar_items.len()).find(|index| fixture.app.sidebar_row_path(*index).is_some_and(|(path, _)| path.ends_with("Data.csv"))).unwrap();
+    let mut fixture = SheetApp::new(&[("Data.xlsx", numbered_xlsx(3))], "Data.xlsx");
+    let index = (0..fixture.app.vault.sidebar_items.len()).find(|index| fixture.app.sidebar_row_path(*index).is_some_and(|(path, _)| path.ends_with("Data.xlsx"))).unwrap();
     fixture.app.vault.selected_sidebar_index = index;
     assert!(fixture.app.rename_note("Prices"));
-    assert!(fixture.vault().join("Prices.csv").exists() && !fixture.vault().join("Data.csv").exists());
+    assert!(fixture.vault().join("Prices.xlsx").exists() && !fixture.vault().join("Data.xlsx").exists());
 }
 
 #[test]
@@ -534,10 +560,10 @@ fn a_file_that_cannot_be_read_shows_why_in_the_viewer() {
 
 #[test]
 fn a_changed_file_is_read_again_and_the_cursor_stays() {
-    let mut fixture = SheetApp::new(&[("Data.csv", numbered_csv(5))], "Data.csv");
+    let mut fixture = SheetApp::new(&[("Data.xlsx", numbered_xlsx(5))], "Data.xlsx");
     fixture.keys("jjl");
     assert_eq!(fixture.cursor(), (2, 1));
-    std::fs::write(fixture.vault().join("Data.csv"), String::from_utf8(numbered_csv(5)).unwrap().replace("row 2", "edited elsewhere")).unwrap();
+    std::fs::write(fixture.vault().join("Data.xlsx"), numbered_xlsx_with(5, Some((2, "edited elsewhere")))).unwrap();
     fixture.app.reload_on_focus();
     fixture.settle();
     assert!(fixture.screen().contains("edited elsewhere"), "{}", fixture.screen());
@@ -555,7 +581,7 @@ fn pane_focus_keys_still_work_from_a_spreadsheet() {
 
 #[test]
 fn an_empty_file_is_an_empty_sheet_and_the_keys_are_harmless() {
-    let mut fixture = SheetApp::new(&[("Empty.csv", Vec::new())], "Empty.csv");
+    let mut fixture = SheetApp::new(&[("Empty.xlsx", text_xlsx(&[]))], "Empty.xlsx");
     assert!(fixture.screen().contains("This sheet is empty"), "{}", fixture.screen());
     fixture.keys("jjlllG$0vy");
     fixture.key(KeyCode::PageDown);
@@ -566,7 +592,7 @@ fn an_empty_file_is_an_empty_sheet_and_the_keys_are_harmless() {
 
 #[test]
 fn an_unchanged_file_is_not_read_again() {
-    let mut fixture = SheetApp::new(&[("Data.csv", numbered_csv(5))], "Data.csv");
+    let mut fixture = SheetApp::new(&[("Data.xlsx", numbered_xlsx(5))], "Data.xlsx");
     let generation = fixture.app.structured.sheet.generation;
     fixture.app.reload_on_focus();
     fixture.settle();
