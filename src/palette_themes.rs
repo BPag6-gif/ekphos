@@ -59,6 +59,7 @@ pub fn theme_from_palette(p: &ThemePalette) -> Theme {
         border_focused: p.accent,
         selection: p.selection,
         cursor: p.fg,
+        focus_bg: crate::config::derive_focus_bg(p.bg, p.selection),
         statusbar: StatusbarTheme { background: p.bg, foreground: p.fg, brand: p.accent, mode: p.muted, separator: p.selection },
         dialog: DialogTheme { background: p.bg, border: p.accent, title: p.accent, text: p.fg },
         sidebar: SidebarTheme { background: p.bg, item: p.fg, item_selected: p.warning, folder: p.info, folder_expanded: p.info },

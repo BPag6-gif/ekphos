@@ -582,6 +582,9 @@ pub struct UiColorsFile {
     pub selection: String,
     #[serde(default = "defaults::cursor")]
     pub cursor: String,
+    /// Faint background tint of the focused pane; derived from the base background when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_bg: Option<String>,
     #[serde(default)]
     pub statusbar: StatusbarColors,
     #[serde(default)]
@@ -992,6 +995,8 @@ pub struct Theme {
     pub border_focused: Color,
     pub selection: Color,
     pub cursor: Color,
+    /// Very faint background tint over the focused pane's inner area.
+    pub focus_bg: Color,
     pub statusbar: StatusbarTheme,
     pub dialog: DialogTheme,
     pub sidebar: SidebarTheme,
@@ -1105,6 +1110,7 @@ impl Theme {
             border_focused: parse_hex_color(&tf.ui.border_focused),
             selection: parse_hex_color(&tf.ui.selection),
             cursor: parse_hex_color(&tf.ui.cursor),
+            focus_bg: tf.ui.focus_bg.as_deref().map_or_else(|| derive_focus_bg(parse_hex_color(&tf.base.background), parse_hex_color(&tf.ui.selection)), parse_hex_color),
             statusbar: StatusbarTheme {
                 background: parse_hex_color(&tf.ui.statusbar.background),
                 foreground: parse_hex_color(&tf.ui.statusbar.foreground),
@@ -1246,6 +1252,33 @@ pub fn derive_line_highlights(base: Color, hint: Color) -> (Color, Color) {
     };
     (shade(ACTIVE_LINE_BLEND), shade(HOVER_LINE_BLEND))
 }
+/// Fraction of the way toward the contrasting extreme for the focused-pane tint: fainter than the hover line.
+const FOCUS_BLEND: f32 = 0.025;
+/// Focus tint when neither the base nor the hint colour is known (terminal-default background).
+const UNKNOWN_BASE_FOCUS: Color = Color::Rgb(36, 36, 36);
+
+/// The focused-pane background for a pane drawn on `base`: a dark base is lightened about 2.5%, a light base
+/// darkened by the same. Like [`derive_line_highlights`], a `Reset`/indexed `base` falls back to `hint`, and with
+/// neither known a neutral dark grey is returned.
+pub fn derive_focus_bg(base: Color, hint: Color) -> Color {
+    let Some((r, g, b)) = approx_rgb(base).or_else(|| approx_rgb(hint)) else { return UNKNOWN_BASE_FOCUS };
+    let luminance = (0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)) / 255.0;
+    let target = if luminance < 0.5 { 255.0 } else { 0.0 };
+    let blend = |channel: u8| (f32::from(channel) + (target - f32::from(channel)) * FOCUS_BLEND).round() as u8;
+    Color::Rgb(blend(r), blend(g), blend(b))
+}
+
+/// Linear blend of two colours (`amount` 0.0 = `from`, 1.0 = `to`); a non-RGB end snaps to `to` from halfway.
+pub fn blend_colors(from: Color, to: Color, amount: f32) -> Color {
+    match (from, to) {
+        (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => {
+            let blend = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * amount).round() as u8;
+            Color::Rgb(blend(r1, r2), blend(g1, g2), blend(b1, b2))
+        }
+        _ if amount >= 0.5 => to,
+        _ => from,
+    }
+}
 fn lighten(color: Color, amount: u8) -> Color {
     match color {
         Color::Rgb(r, g, b) => Color::Rgb(r.saturating_add(amount), g.saturating_add(amount), b.saturating_add(amount)),
@@ -1290,6 +1323,31 @@ mod tests {
         let overridden: ThemeFile = toml::from_str("[ui.editor]\nactive_line = '#112233'\nhover_line = '#223344'").unwrap();
         let theme = Theme::from_file(&overridden);
         assert_eq!((theme.editor.active_line_bg, theme.editor.hover_line_bg), (Color::Rgb(0x11, 0x22, 0x33), Color::Rgb(0x22, 0x33, 0x44)));
+    }
+    #[test]
+    fn focus_bg_is_a_very_faint_shift_away_from_the_base_and_fainter_than_the_hover_line() {
+        let dark = Color::Rgb(26, 26, 36);
+        let light = Color::Rgb(239, 241, 245);
+        let (d, l) = (channels(derive_focus_bg(dark, Color::Reset)), channels(derive_focus_bg(light, Color::Reset)));
+        assert!(d.0 > 26 && d.1 > 26 && d.2 > 36, "dark base is lightened: {d:?}");
+        assert!(l.0 < 239 && l.1 < 241 && l.2 < 245, "light base is darkened: {l:?}");
+        assert!(i32::from(d.0) - 26 <= 8 && 239 - i32::from(l.0) <= 8, "the shift stays tiny: {d:?} {l:?}");
+        let hover = channels(derive_line_highlights(dark, Color::Reset).1);
+        assert!(d.0 < hover.0 && d.2 < hover.2, "fainter than hover: {d:?} < {hover:?}");
+    }
+    #[test]
+    fn focus_bg_for_a_terminal_default_base_follows_the_hint_or_falls_back_to_grey() {
+        let hint = Color::Rgb(250, 250, 250);
+        assert_eq!(derive_focus_bg(Color::Reset, hint), derive_focus_bg(hint, Color::Reset));
+        assert_eq!(derive_focus_bg(Color::Reset, Color::Reset), UNKNOWN_BASE_FOCUS);
+    }
+    #[test]
+    fn themes_derive_focus_bg_and_files_may_override_it() {
+        let theme = Theme::from_file(&ThemeFile::default());
+        assert_eq!(theme.focus_bg, derive_focus_bg(theme.background, theme.selection));
+        assert_ne!(theme.focus_bg, theme.background);
+        let overridden: ThemeFile = toml::from_str("[ui]\nfocus_bg = '#102030'").unwrap();
+        assert_eq!(Theme::from_file(&overridden).focus_bg, Color::Rgb(0x10, 0x20, 0x30));
     }
     #[test]
     fn blockquote_indent_defaults_to_one_space_and_is_capped() {
