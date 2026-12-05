@@ -231,7 +231,7 @@ impl Editor {
         }
         let (row, col) = self.cursor();
         let wrapped = self.wrap_active();
-        let (wrap_row, x) = if wrapped { self.cursor_wrapped_position() } else { (0, 0) };
+        let (wrap_row, x) = if wrapped { self.cursor_wrapped_position() } else { (0, self.cursor_display_col()) };
         let margin = self.scrolloff.min(self.view_height / 2);
         let (target_row, target_wrap_row) = {
             let rows = self.rows();
@@ -242,7 +242,9 @@ impl Editor {
             return None;
         }
         if let Some(target) = self.live_rows().and_then(|live| live.target(target_row, target_wrap_row)) {
-            return Some((target.line, target.col.min(self.buffer.line_len(target.line))));
+            // The cursor keeps its screen column as far as the row's text allows.
+            let col = target.col_at(self.preferred_visual_x.unwrap_or(x));
+            return Some((target.line, col.min(self.buffer.line_len(target.line))));
         }
         let target_col = if wrapped {
             let preferred_x = self.preferred_visual_x.unwrap_or(x);
@@ -265,11 +267,7 @@ impl Editor {
             return (last_row, self.buffer.line_len(last_row));
         };
         if let Some(target) = self.live_rows().and_then(|live| live.target(row, wrap_row)) {
-            let col = match target.exact_x {
-                Some(x) if visual_x >= x => target.col + (visual_x - x),
-                _ => target.col,
-            };
-            return (target.line, col.min(self.buffer.line_len(target.line)));
+            return (target.line, target.col_at(visual_x).min(self.buffer.line_len(target.line)));
         }
         if !self.wrap_active() {
             return (row, visual_x + self.h_scroll_offset);

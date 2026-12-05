@@ -26,6 +26,7 @@ mod links;
 mod live;
 mod metrics;
 mod search_highlights;
+mod source_map;
 mod tables;
 mod wrapping;
 

@@ -234,3 +234,217 @@ fn rendered_heading_blocks_are_big_and_the_cursor_block_stays_raw_source() {
     fixture.click(area.x + 8, area.y + 2);
     assert_eq!(fixture.app.editor.cursor().0, 0, "click on the heading's second row targets the heading line");
 }
+
+// ---- Clicks land on the source character under the pointer (rendered x -> source column) ----
+
+impl LiveApp {
+    /// Screen `(x, y)` of the first cell of `needle` drawn in the editor (`nth` occurrence).
+    fn cell_of(&self, needle: &str, nth: usize) -> (u16, u16) {
+        let area = self.app.editor.editor_area;
+        let buffer = self.terminal.backend().buffer();
+        let mut seen = 0;
+        for y in area.y + 1..area.bottom().saturating_sub(1) {
+            let mut text = String::new();
+            let mut starts = Vec::new();
+            for x in area.x + 1..area.right().saturating_sub(1) {
+                let symbol = buffer[(x, y)].symbol();
+                if symbol.is_empty() {
+                    continue;
+                }
+                starts.push((text.len(), x));
+                text.push_str(symbol);
+            }
+            let mut from = 0;
+            while let Some(found) = text[from..].find(needle) {
+                let at = from + found;
+                if seen == nth {
+                    return (starts.iter().find(|(offset, _)| *offset == at).expect("a cell starts there").1, y);
+                }
+                seen += 1;
+                from = at + needle.chars().next().map_or(1, char::len_utf8);
+            }
+        }
+        panic!("{needle:?} (#{nth}) is not drawn: {:#?}", self.rows());
+    }
+
+    /// Click `dx` cells right of the first cell of `needle`; returns the cursor.
+    fn click_on(&mut self, needle: &str, dx: u16) -> (usize, usize) {
+        let (x, y) = self.cell_of(needle, 0);
+        self.click(x + dx, y);
+        self.app.editor.cursor()
+    }
+}
+
+/// A note whose line `line` is under test; line 0 holds the cursor so every other line is rendered.
+fn click_fixture(lines: &[&str], height: u16) -> LiveApp {
+    let note = format!("first\n\n{}\n", lines.join("\n\n"));
+    let mut fixture = LiveApp::new(&note, height);
+    fixture.cursor_to(0, 0);
+    fixture
+}
+
+#[test]
+fn clicks_inside_formatted_text_land_on_the_character_under_the_pointer() {
+    // Source "a **bold** word": `bo` sits at columns 4..6 behind the hidden `**`.
+    let mut fixture = click_fixture(&["a **bold** word"], 20);
+    assert_eq!(fixture.click_on("bold", 1), (2, 5), "second letter of the bold word");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("bold", 0), (2, 4));
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("word", 2), (2, 13), "text after the closing markers");
+    fixture.cursor_to(0, 0);
+    let (x, y) = fixture.cell_of("word", 0);
+    fixture.click(x + 30, y);
+    assert_eq!(fixture.app.editor.cursor(), (2, 15), "past the end of the row: the end of the source line");
+
+    let mut fixture = click_fixture(&["an _it_ and `co` and [label](http://example.test) end"], 20);
+    assert_eq!(fixture.click_on("it", 1), (2, 5), "italic: `an _it_`");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("co", 1), (2, 14), "code: `an _it_ and `co``");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("label", 3), (2, 25), "a link label sits behind the hidden `[`");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("end", 1), (2, 51), "after a hidden destination");
+}
+
+#[test]
+fn clicks_in_headings_land_on_the_character_under_the_pointer() {
+    let mut fixture = click_fixture(&["## Heading two here", "# Title here"], 20);
+    assert_eq!(fixture.click_on("two", 1), (2, 12), "`## Heading two`: the `w`");
+    fixture.cursor_to(0, 0);
+    // H1 is drawn in capitals but maps to the source letters.
+    assert_eq!(fixture.click_on("HERE", 2), (4, 10), "`# Title here`: the `r`");
+}
+
+#[test]
+fn clicks_in_big_headings_follow_the_scaled_cells() {
+    let mut fixture = LiveApp::new("first\n\n# Hello world there\n\n## Heading two here\n", 24);
+    fixture.app.state.big_text_supported = true;
+    fixture.cursor_to(0, 0);
+    let cells = big_cells(&fixture);
+    assert_eq!(cells.len(), 2, "two big headings: {:#?}", fixture.rows());
+    // H1: 2 cells per character, after the 4 marker columns.
+    let (x, y, _) = &cells[0];
+    fixture.click(x + 2 * 6, *y);
+    assert_eq!(fixture.app.editor.cursor(), (2, 8), "`# Hello world`: the `w` is character 6 at 12 cells");
+    fixture.cursor_to(0, 0);
+    let (x, y, _) = &cells[0];
+    fixture.click(x + 2 * 6 + 1, *y + 1);
+    assert_eq!(fixture.app.editor.cursor(), (2, 8), "the second row of the big line maps the same, and the second cell of a character is that character");
+    // H2: 1.75 cells per character (8 characters take 14 cells).
+    fixture.cursor_to(0, 0);
+    let (x, y, _) = &cells[1];
+    fixture.click(x + 7, *y);
+    assert_eq!(fixture.app.editor.cursor(), (4, 7), "`## Heading two`: cell 7 is character 4 (`i`... of `Heading`)");
+}
+
+#[test]
+fn clicks_in_lists_tasks_and_quotes_skip_their_decorations() {
+    let mut fixture = click_fixture(&["- some **bold** item", "- [ ] task here **x**", "> quoted *em* text"], 24);
+    assert_eq!(fixture.click_on("item", 1), (2, 17), "bullet: `- some **bold** item`, the `t`");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("•", 0), (2, 2), "a click on the bullet lands on the start of the text");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("here", 1), (4, 12), "task: `- [ ] task here`, the `e`");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("task", 0), (4, 6));
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("text", 2), (6, 16), "quote: `> quoted *em* text`, the `x`");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("em t", 1), (6, 11), "italic inside a quote");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("┃", 0), (6, 2), "a click on the bar lands on the start of the text");
+}
+
+#[test]
+fn clicks_on_wide_characters_use_their_two_cells() {
+    // Source "宽宽 **粗体** end": columns 宽0 宽1 _2 *3 *4 粗5 体6 *7 *8 _9 e10.
+    let mut fixture = click_fixture(&["宽宽 **粗体** end"], 20);
+    assert_eq!(fixture.click_on("体", 0), (2, 6));
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("体", 1), (2, 6), "the right half of a wide character is that character");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("end", 1), (2, 11));
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("宽", 2), (2, 1), "the second wide character");
+}
+
+#[test]
+fn clicks_on_wrapped_rows_map_to_the_right_source_offset() {
+    let words: Vec<String> = (10..40).map(|index| format!("w{index}")).collect();
+    let source = words.iter().map(|word| if word == "w27" { "**w27**".to_string() } else { word.clone() }).collect::<Vec<_>>().join(" ");
+    let mut fixture = click_fixture(&[source.as_str()], 24);
+    for word in ["w12", "w27", "w38"] {
+        let expected = source.find(word).unwrap() + 1;
+        let (x, y) = fixture.cell_of(word, 0);
+        fixture.click(x + 1, y);
+        assert_eq!(fixture.app.editor.cursor(), (2, expected), "{word}");
+        fixture.cursor_to(0, 0);
+    }
+    let (_, first_y) = fixture.cell_of("w10", 0);
+    let (_, last_y) = fixture.cell_of("w38", 0);
+    assert!(last_y > first_y, "the paragraph wraps: {:#?}", fixture.rows());
+    // Past the end of a wrapped row (not the last one) lands after that row's last character.
+    let (_, y) = fixture.cell_of("w10", 0);
+    let area = fixture.app.editor.editor_area;
+    fixture.click(area.right() - 3, y);
+    let cursor = fixture.app.editor.cursor();
+    assert_eq!(cursor.0, 2);
+    assert!(cursor.1 > 20 && cursor.1 < source.len(), "{cursor:?} lies at the end of the first row, not the line: {source}");
+}
+
+#[test]
+fn drag_selection_uses_the_same_mapping() {
+    let mut fixture = click_fixture(&["a **bold** word"], 20);
+    let (x0, y) = fixture.cell_of("bold", 0);
+    let (x1, _) = fixture.cell_of("word", 0);
+    let down = |kind, column, row| crossterm::event::MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE };
+    handle_mouse_event(&mut fixture.app, down(MouseEventKind::Down(MouseButton::Left), x0 + 1, y));
+    assert_eq!(fixture.app.editor.cursor(), (2, 5), "press on the `o` of bold");
+    fixture.draw();
+    // The press revealed the line as source; drag to the rendered cell of the `r` of word at its old place.
+    handle_mouse_event(&mut fixture.app, down(MouseEventKind::Drag(MouseButton::Left), x1 + 2, y));
+    handle_mouse_event(&mut fixture.app, down(MouseEventKind::Up(MouseButton::Left), x1 + 2, y));
+    let (start, end) = fixture.app.editor.selection_range().expect("a selection");
+    assert_eq!((start.row, end.row), (2, 2));
+    assert_eq!(start.col, 5);
+    assert!(end.col > start.col);
+}
+
+#[test]
+fn pulling_the_cursor_into_view_keeps_the_screen_column_on_the_row_it_lands_on() {
+    let note: String = (0..40).map(|index| format!("- some **bold** item {index}\n")).collect();
+    let mut fixture = LiveApp::new(&note, 12);
+    fixture.cursor_to(0, 8);
+    fixture.app.editor.scroll_rows(30);
+    fixture.app.pull_editor_cursor_into_view();
+    let (row, col) = fixture.app.editor.cursor();
+    assert!(row > 0, "the cursor was pulled off the top: {:?}", fixture.app.editor.cursor());
+    // The cursor sat at display column 8 of its source line; it lands under that column of the rendered row:
+    // `• some bold item N` shows 4 columns of decoration before the text, source `- some **bold** item N`.
+    let live = fixture.app.editor.live_rows().unwrap();
+    let expected = live.target(row, 0).unwrap().col_at(8);
+    assert_eq!(col, expected, "pulled cursor ({row}, {col})");
+    assert!(col > 2, "not simply the start of the row: {col}");
+}
+
+#[test]
+fn clicks_in_tables_callouts_and_code_map_per_cell_and_per_line() {
+    let note = "first\n\n| name | value |\n|---|---|\n| **foo** | bar baz |\n\n> [!note] Title here\n> body **bold** text\n\n```\nlet a = 1;\n```\n";
+    let mut fixture = LiveApp::new(note, 30);
+    fixture.cursor_to(0, 0);
+    // Source "| **foo** | bar baz |": f4 o5 o6, then b12 a13 r14 _15 b16 a17 z18.
+    assert_eq!(fixture.click_on("oo", 1), (4, 6), "second `o` of the bold cell");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("baz", 1), (4, 17), "a character of the second cell");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("name", 2), (2, 4), "header cell: `| name |`");
+    // `> [!note] Title here`: the `e` of `here` is column 17.
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("here", 1), (6, 17), "callout title");
+    // `> body **bold** text`: the `o` of bold is column 10.
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("bold", 1), (7, 10), "callout body behind the hidden markers");
+    fixture.cursor_to(0, 0);
+    assert_eq!(fixture.click_on("let", 4), (10, 4), "code line: `let a = 1;` the `a`");
+}

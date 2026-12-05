@@ -10,7 +10,7 @@ mod wrap;
 pub use clipboard::{Clipboard, ClipboardError, ClipboardResult, MemoryClipboard};
 pub use cursor::{CursorMove, Position};
 pub use input::{process_key, InputAction};
-pub use live_rows::{LiveBlockTargets, LiveRowTarget, LiveRows};
+pub use live_rows::{LiveBlockTargets, LiveRowTarget, LiveRows, ResolvedRow, RowMap, Run};
 
 pub use buffer::EditorSnapshot;
 use buffer::TextBuffer;

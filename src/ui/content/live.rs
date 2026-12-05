@@ -11,6 +11,7 @@
 //!   lines) and every scroll, clamp, click and scrollbar computation runs through `row_viewport` on it.
 //! - Unfinished constructs (an unclosed fence or `$$`) are "healed" (see `core::streaming_heal`): they only
 //!   extend to the next blank line and are previewed as if closed, so they never swallow later blocks.
+use super::source_map::{item_row_maps, MapContext};
 use super::*;
 use crate::app::{parse_markdown_block, ParsedBlock};
 use crate::core::markdown::DisplayMathDelimiter;
@@ -186,32 +187,24 @@ fn hash_block(lines: &[&str], block: &LiveBlock) -> u64 {
     hasher.finish()
 }
 
-/// Where the rendered text of a line item starts: the source column its body begins at, and (when the row
-/// shows that body unchanged) the x of its first character within the block's rect.
-fn item_text_origin(document: &DocumentSnapshot, item: &ContentItem, theme: &Theme) -> (usize, Option<usize>) {
+/// The source column where the body of a line item starts (after its `# `, `- `, `> ` marker or task box):
+/// where a click on a row that shows no source characters puts the cursor.
+fn item_text_col(document: &DocumentSnapshot, item: &ContentItem) -> usize {
     let line = document.line(item.source_line()).unwrap_or("");
     match item {
         ContentItem::TextLine { heading_level, callout: None, .. } => {
             if *heading_level > 0 || line.starts_with('#') {
                 let start = line.find(' ').map_or(line.len(), |space| space + 1);
-                return (line[..start].chars().count(), None);
+                return line[..start].chars().count();
             }
-            let start = crate::core::markdown::block_content_start(line);
-            let body = &line[start..];
-            let plain = !line.contains(['\t', '\u{00A0}']) && parse_inline_formatting::<fn(&str) -> bool>(body, theme, None, None).iter().map(|span| span.content.as_ref()).collect::<String>() == body;
-            // Rendered as the 2-column marker, then (for a bullet) its indent and "• ", then the body.
-            let body_x = match unordered_list_parts(line) {
-                Some((indent, _)) => Some(2 + indent.chars().count() + 2),
-                None => (start == 0).then_some(2),
-            };
-            (line[..start].chars().count(), body_x.filter(|_| plain))
+            line[..crate::core::markdown::block_content_start(line)].chars().count()
         }
         ContentItem::TaskItem { text, .. } => {
             let line_start = document.line_range(item.source_line()).map_or(0, |range| range.start());
             let start = text.start().saturating_sub(line_start).min(line.len());
-            (line.get(..start).map_or(0, |prefix| prefix.chars().count()), None)
+            line.get(..start).map_or(0, |prefix| prefix.chars().count())
         }
-        _ => (0, None),
+        _ => 0,
     }
 }
 
@@ -253,17 +246,20 @@ fn build_model(app: &mut App, text: String, frontmatter_end: Option<usize>, bloc
         .collect();
     let mut rows = Vec::new();
     let last_line = block_lines.saturating_sub(1);
-    for (item, height) in parsed.items.iter().zip(&heights) {
+    let map_context = MapContext { app: &*app, theme: &theme, document: &document, items: &parsed.items, tables: &parsed.tables, link_ranges: &parsed.link_ranges, inline_math: &inline_math, heights: &heights, text_heights: &text_heights, width, big_headings };
+    for (index, (item, height)) in parsed.items.iter().zip(&heights).enumerate() {
         let line = item.source_line().min(last_line);
-        let (col, exact) = item_text_origin(&document, item, &theme);
-        for row in 0..*height {
-            rows.push(LiveRowTarget { line, col, exact_x: if row == 0 && *height == 1 { exact } else { None } });
+        let col = item_text_col(&document, item);
+        let maps = if *height > 0 { item_row_maps(&map_context, index) } else { Vec::new() };
+        for row in 0..usize::from(*height) {
+            let map = maps.get(row).cloned().unwrap_or_default();
+            rows.push(LiveRowTarget { line, col: map.runs.first().map_or(col, |run| run.col as usize), map });
         }
     }
     if rows.is_empty() {
         // A blank line (an empty snapshot has no lines, so no items) or a block that draws nothing still
         // takes one row, so it keeps its place and can be clicked.
-        rows.push(LiveRowTarget { line: 0, col: 0, exact_x: None });
+        rows.push(LiveRowTarget::new(0, 0));
     }
     let height = rows.len();
     let rows: Arc<[LiveRowTarget]> = rows.into();
@@ -630,6 +626,42 @@ mod tests {
         assert_eq!(blocks(text), vec![(0, 1, Heal::None), (1, 3, Heal::Fence), (3, 4, Heal::None), (4, 5, Heal::None), (5, 7, Heal::Math(DisplayMathDelimiter::Dollar)), (7, 8, Heal::None), (8, 9, Heal::None)]);
         assert_eq!(preview_text(&["```rust", "fn a()"], Heal::Fence), "```rust\nfn a()\n```");
         assert_eq!(preview_text(&["$$", "\\frac{1}{2"], Heal::Math(DisplayMathDelimiter::Dollar)), "$$\n\\frac{1}{2\n}$$");
+    }
+
+    /// The row maps of one block built with and without the plain-row fast path.
+    fn maps_both_ways(app: &mut App, text: &str, width: u16) -> (Arc<[LiveRowTarget]>, Arc<[LiveRowTarget]>) {
+        use super::source_map::NO_FAST_PATH;
+        use std::sync::atomic::Ordering;
+        let lines = text.lines().count();
+        NO_FAST_PATH.store(false, Ordering::Relaxed);
+        let fast = build_model(app, text.to_string(), None, lines, width, 30, false).rows;
+        NO_FAST_PATH.store(true, Ordering::Relaxed);
+        let slow = build_model(app, text.to_string(), None, lines, width, 30, false).rows;
+        NO_FAST_PATH.store(false, Ordering::Relaxed);
+        (fast, slow)
+    }
+
+    #[test]
+    fn the_plain_row_fast_path_maps_exactly_like_the_scratch_render() {
+        let mut fixture = crate::ui::tests::GoldenApp::with_content("");
+        let texts = [
+            "plain words here",
+            "some **bold** and _it_ and `code` text",
+            "a [label](http://example.test) and [[wiki|alias]] end",
+            "- bullet item",
+            "  - nested **bullet** item",
+            "* star bullet with 宽字 wide",
+            "tab\tseparated\ttext",
+            "```\nlet x = 1;\n```",
+            "###### tiny heading",
+            "> plain quote",
+            "!![alt text](pic.png) trailing",
+        ];
+        for text in texts {
+            let text = text.replace("\\n", "\n").replace("\\t", "\t");
+            let (fast, slow) = maps_both_ways(&mut fixture.app, &text, 60);
+            assert_eq!(fast, slow, "{text:?}");
+        }
     }
 
     #[test]
